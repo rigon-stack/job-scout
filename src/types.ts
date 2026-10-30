@@ -1,0 +1,56 @@
+export type SourceName =
+  | "Remotive"
+  | "Remote OK"
+  | "Himalayas"
+  | "Arbeitnow"
+  | "Greenhouse"
+  | "Lever"
+  | "Ashby";
+
+// What the API itself says about remote/office, when it says anything.
+export type Workplace = "remote" | "hybrid" | "onsite" | "unknown";
+
+// One job posting, normalised from any source.
+export type Job = {
+  source: SourceName;
+  company: string;
+  title: string;
+  url: string;
+  postedAt: Date | null; // null when the source gives no date
+  locationText: string; // raw text from the API, e.g. "Remote (EMEA)" or ""
+  description: string; // plain text, HTML stripped
+  salary: string | null;
+  employmentType: string; // raw, e.g. "full_time", "FullTime", "Permanent"
+  workplace: Workplace;
+  tags: string[];
+  sourceSeniority: string[]; // Himalayas gives e.g. ["Mid-level"]; others []
+};
+
+// The values below match the dropdowns in the Google Sheet tracker.
+export type WorkSetup =
+  | "Remote (worldwide)"
+  | "Remote (EMEA)"
+  | "Remote (US only)"
+  | "Hybrid"
+  | "On-site"
+  | ""; // unknown: left blank rather than guessed
+
+export type Verdict = "Eligible" | "Check" | "Not eligible";
+export type Level = "Junior" | "Mid" | "Senior" | "Not stated" | "Internship" | "Internship, pay not stated";
+export type EmploymentKind = "Full-time" | "Contract" | "Part-time" | "Internship" | "Not stated";
+
+// Every classifier returns a short `reason` (used for counting in the
+// summary) and a `detail` with the evidence it found (used in Notes).
+export type Eligibility = { verdict: Verdict; reason: string; detail: string; workSetup: WorkSetup };
+export type LevelResult = { level: Level; reason: string; detail: string };
+export type StackMatch = { core: string[]; bonus: string[] };
+// "keep": title is in my lane. "check": not in my lane list, but the stack
+// matches, so keep it as Check. "drop": excluded or not in my lane.
+export type RoleResult = { decision: "keep" | "check" | "drop"; reason: string };
+
+export type ClassifiedJob = Job & {
+  eligibility: Eligibility;
+  level: LevelResult;
+  stack: StackMatch;
+  employment: EmploymentKind;
+};

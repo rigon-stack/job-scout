@@ -1,0 +1,18 @@
+{
+  "name": "job-scout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pulls remote job postings from public JSON APIs and filters them for my profile.",
+  "scripts": {
+    "start": "node src/cli.ts",
+    "refresh": "node src/cli.ts --refresh",
+    "samples": "node scripts/save-samples.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

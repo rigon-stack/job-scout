@@ -1,0 +1,319 @@
+// All filter rules in one place. Edit the lists below to change what gets kept.
+// Patterns are regular expressions. `\b` means "word boundary", so /\bnode\b/
+// matches "Node" but not "nodes". The `i` flag means case-insensitive; patterns
+// WITHOUT `i` (like /\bUS\b/) are case-sensitive on purpose, so "US" does not
+// match the word "us".
+
+import type { EmploymentKind, WorkSetup } from "./types.ts";
+
+type Rule = { label: string; pattern: RegExp };
+
+// ---------------------------------------------------------------------------
+// 1. ELIGIBILITY: can I (based in Kosovo, not EU) apply?
+// Only the job's LOCATION can make a job "Eligible". The description can only
+// make it worse (Eligible -> Check), never better.
+// ---------------------------------------------------------------------------
+
+// Location says this job is open to me. First match wins, so order matters.
+// "Worldwide" words are only trusted when the location names no restricted
+// place too ("Anywhere in the United States" is Check, not Eligible).
+export const OPEN_LOCATIONS: Array<Rule & { workSetup: WorkSetup }> = [
+  { label: "Worldwide", pattern: /\b(worldwide|anywhere|global(ly)?|international)\b/i, workSetup: "Remote (worldwide)" },
+  { label: "Kosovo/Balkans", pattern: /\b(kosovo|balkans?)\b/i, workSetup: "Remote (EMEA)" },
+  { label: "EMEA", pattern: /\bemea\b/i, workSetup: "Remote (EMEA)" },
+  { label: "Europe", pattern: /\beurope\b/i, workSetup: "Remote (EMEA)" },
+];
+
+// Parts of Europe I may NOT be able to work in (Kosovo is not in the EU or
+// Western Europe). Checked BEFORE the open list, so "Europe (EU only)" is Check.
+export const EU_ONLY: Rule = {
+  label: "EU / Western Europe only",
+  pattern: /\bEU\b|\beuropean union\b|\bwestern europe\b|\bschengen\b/i,
+};
+
+// Places that are NOT open to me. A job whose location mentions only these
+// (and nothing from OPEN_LOCATIONS) is "Not eligible". First match wins, so
+// LatAm comes before the broader "Americas".
+export const EXCLUDED_LOCATIONS: Array<Rule & { workSetup: WorkSetup }> = [
+  { label: "LatAm", pattern: /\b(latam|latin america|south america|central america|brazil|mexico|argentina|colombia|chile|peru)\b/i, workSetup: "" },
+  { label: "US", pattern: /\b(US|USA)\b|\bU\.S\.(A\.)?(?!\w)/, workSetup: "Remote (US only)" }, // case-sensitive
+  { label: "US", pattern: /\bunited states\b|\bamericas?\b|\bamer\b|\bnorth(ern)? america\b/i, workSetup: "Remote (US only)" },
+  { label: "Canada", pattern: /\bcanada\b/i, workSetup: "" },
+  { label: "India", pattern: /\bindia\b/i, workSetup: "" },
+  { label: "APAC", pattern: /\b(apac|asia|australia|new zealand|singapore|japan|philippines|pakistan)\b/i, workSetup: "" },
+  { label: "UK", pattern: /\b(UK|GB|united kingdom|england|london)\b/i, workSetup: "" },
+  {
+    label: "single country",
+    pattern:
+      /\b(germany|deutschland|france|spain|italy|netherlands|poland|portugal|ireland|sweden|denmark|norway|finland|switzerland|austria|belgium|czechia|romania|greece|israel|turkey|berlin|munich|paris|amsterdam|stockholm)\b/i,
+    workSetup: "",
+  },
+];
+
+// Location text that just means "remote" without saying where.
+// (Has the `g` flag for .replace(); don't use it with .test().)
+export const REMOTE_WORDS = /\b(remote|remoto|job|fully|100%|only|work from home|wfh)\b/gi;
+
+// Location or API field saying the job is not remote.
+export const HYBRID = /\bhybrid\b/i;
+export const ON_SITE = /\b(on[- ]?site|in[- ]office|office[- ]based)\b/i;
+// Greenhouse has no remote/office field, so its location must say "remote".
+export const SAYS_REMOTE = /\bremote\b|\bworldwide\b|\banywhere\b/i;
+
+// Places that a description may restrict a job to. Used by the red flags
+// below. `(?!\w)` instead of `\b` so that "U.S." followed by a space matches.
+const RESTRICTED_PLACE =
+  "(?:the )?(?:US|USA|U\\.S\\.(?:A\\.)?|United States|North America|Canada|UK|United Kingdom|EU|European Union|" +
+  "Germany|France|Spain|Netherlands|Poland|Portugal|Ireland|India|Brazil)(?!\\w)";
+
+// Phrases in the DESCRIPTION that suggest a location restriction even when the
+// location field looks open. They downgrade "Eligible" to "Check".
+// This list can never be complete: "Eligible" means "looks open and no known
+// red flag found", so still read the posting before applying.
+export const DESCRIPTION_RED_FLAGS: Rule[] = [
+  {
+    label: "must be based in a specific place",
+    // "must currently reside in Spain", "must be located within the US",
+    // "requires you to be based in Texas": ANY place counts, unless the same
+    // sentence also names a region open to me ("in the Americas, Europe, or Israel").
+    pattern:
+      /(must|requir(e|es|ed) (you )?to|need to) (\w+ ){0,2}(be )?(based|located|resid(e|ing)|liv(e|ing)) (in|within) (?![^.\n]{0,80}\b(europe|emea|kosovo|balkans|anywhere|worldwide)\b)/i,
+  },
+  {
+    label: "US working hours required",
+    // "EST hours required", "must overlap with PST", "US time zones only".
+    // Case-sensitive so the words "est"/"pt" inside other text don't match.
+    pattern:
+      /\b(EST|EDT|PST|PDT|CST|CDT|ET|PT|CT|US (Eastern|Central|Pacific))( time ?zone| hours| working hours| business hours)?[^.\n]{0,30}\b(required|mandatory|only)\b|\b(must|required to|need to) (work|overlap|be available)[^.\n]{0,40}\b(EST|EDT|PST|PDT|ET|PT|US (Eastern|Central|Pacific)|US time ?zones?|US business hours)\b|\bUS time ?zones? only\b/,
+  },
+  {
+    label: "needs local work authorization",
+    pattern: new RegExp(`\\b(authori[sz]ed|authori[sz]ation|eligible|right) to work in ${RESTRICTED_PLACE}`, "i"),
+  },
+  { label: "US work authorization", pattern: /\b(US|U\.S\.) work authori[sz]ation\b/ },
+  { label: "citizenship required", pattern: /\b(US|U\.S\.|EU|UK) citizen(s|ship)?\b/ },
+  { label: "EU work permit", pattern: /\bEU (work permit|passport)\b/ },
+  // Case-sensitive so "join us only if…" doesn't match.
+  { label: "US/UK only", pattern: /\b(US|USA|UK)[- ]only\b|\b(US|UK)[- ]based candidates\b|\bin the (US|USA) (and Canada )?only\b/ },
+];
+
+// ---------------------------------------------------------------------------
+// 2. LEVEL: Junior / Mid / Senior / Not stated
+// Checked in this order: title -> "N+ years" in description -> source's own
+// seniority field (Himalayas). First hit wins.
+// ---------------------------------------------------------------------------
+
+export const SENIOR_TITLE =
+  /\b(senior|sr\.?|experienced|staff|lead(er)?|principal|head of|director|vp|vice president|architect|manager|expert)\b/i;
+export const JUNIOR_TITLE = /\b(junior|jr\.?|graduate|grad|entry[- ]level|trainee|apprentice|associate)\b/i;
+export const MID_TITLE = /\b(mid[- ]?level|mid|intermediate)\b|\bII\b/i;
+
+// Years of experience for the CSV Level column only (4+ = Senior, 2+ = Mid).
+// The Level filter below has its own rule: the years asked decide: keep under
+// 2 years, drop 2+. Both read the years the same way: only REQUIRED
+// years count, the highest one wins, and in a range the lower bound counts.
+export const SENIOR_FROM_YEARS = 4;
+export const MID_FROM_YEARS = 2;
+
+// Matches any "N years": "3-5 years of experience", "at least 4 years'
+// experience", "5+ yrs", "Minimum 2 years of professional software development",
+// "2 years working with React", "At least two years of experience",
+// "Minimum of three (3) years", "3 (three) years", "3-plus years", "2 or more
+// years". Numbers can be digits, decimals ("1.5 years") or the words one to
+// ten, and months count too ("18 months" = 1.5 years). The first number is the
+// one that counts. Not years asked: "5 years ago", "3 years old", "over the
+// past 3 years", "within 2 years", contract lengths ("a commitment of at least
+// 1 year", "a contract of 2 years"), caps ("less than 5 years", "up to 2
+// years"), leave ("6 months of paid parental leave") and study lengths ("a
+// two (2) years program", "two years of your studies").
+const NUMBER = String.raw`\d{1,2}(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten`;
+export const YEARS_OF_EXPERIENCE = new RegExp(
+  String.raw`(?<!\b(?:past|last|next|within|first|every|after)\s+)` +
+    String.raw`(?<!\b(?:commitment|contract|term|duration|period|engagement|assignment)\s+(?:of\s+|for\s+)?(?:at least\s+|a minimum of\s+|minimum\s+)?)` +
+    // A cap is not a minimum: "less than five (5) years", "up to 2 years".
+    String.raw`(?<!\b(?:less than|fewer than|no more than|up to|under)\s+)` +
+    // Never start at a range's second number ("after 6-12 months" is not "12
+    // months"), and (?<![\d.]) so "1.5 years" is never read as "5 years".
+    String.raw`(?<!(?:\d|\b(?:${NUMBER}))\s*(?:-|–|\bto|\bor)\s*)(?<![\d.])\b(?<n>${NUMBER})\s*(?:\(\s*(?:${NUMBER})\s*\)\s*)?(?:\+|-?\s*plus\b|or more\b)?\s*` +
+    String.raw`(?:(?:-|–|to|or)\s*(?:${NUMBER})\s*\+?\s*)?` +
+    String.raw`(?<unit>years?|yrs?|months?)\b(?!\s+(?:ago|old|later|from now|in a row|running)\b)` +
+    String.raw`(?!\s+(?:of\s+)?(?:fully\s+)?(?:paid\s+)?(?:parental|maternity|paternity|leave|sabbatical|probation(?:ary)?|notice|severance|runway|program(?:me)?|degree|course|diploma|(?:your\s+)?stud(?:y|ies))\b)` +
+    String.raw`['’]?\+?(?:\s+(?:of\s+)?(?:[\w/.+-]+\s+){0,4}?experience\b)?`,
+  "gi",
+);
+// Months are often not experience ("after 6-12 months", "a 12 month FTC",
+// "Planned duration: 6 months"), so a month count only counts when it says
+// "experience" or goes on with "in/of/working with…" ("12+ months in a
+// closing role", "18 months of React").
+export const MONTHS_FOLLOWED_BY = /^\s+(?:in|of|working|with|as|building|using|developing|shipping)\b/i;
+export const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+
+// Years about the COMPANY, not the candidate, never count (at any number):
+// - after the years: "10+ years in business", "for over 10 years we have…"
+// - before the years: "we bring 10 years of experience", "we've been in
+//   business for over 10 years"
+// - "With over 20 years of experience in design, Teravision offers…": "with
+//   over/more than N years" in a sentence that never says "you".
+// "10+ years of experience" on its own is about the candidate and counts.
+export const COMPANY_YEARS_AFTER = /^,?\s*(?:in business|of business|in operation|we\b|we['’](?:ve|re)\b|our\b)/i;
+export const COMPANY_YEARS_BEFORE =
+  /\b(?:we|our (?:company|team|firm|agency|founders?))\s*(?:have|has|bring|brings|['’]ve)\b(?:\s+[\w-]+){0,3}\s+$|\bin business\b[^.;\n]*$/i;
+export const COMPANY_WITH_YEARS = /\bwith\s+(?:over|more than|nearly|almost)\s+$/i;
+
+// Years marked with these words are preferred, not required:
+// - under a heading with the word ("Preferred Qualifications", "Bonus If You:")
+// - before the years in the same sentence ("Ideally 3+ years", "Nice to have: 2+ years")
+// - after the years in the same sentence with no comma or bracket between
+//   ("3+ years Node preferred", "2+ years nice to have"), or as the first word
+//   in a bracket ("2+ years experience (preferred)"). After a comma the word is
+//   about a detail, not the years: "5+ years, with Golang preferred" counts.
+export const PREFERRED_WORDS = /\b(preferred|preferably|nice[- ]to[- ]haves?|a plus|bonus|ideally)\b/i;
+// A heading line: short, and either ends with ":" or is a known heading with
+// no ":" at all ("Preferred Qualifications", "Who You Are"). A bullet line
+// ("- Ideally a CS degree") is only a heading if it ends with ":".
+export const HEADING_MAX_LENGTH = 60;
+export const HEADING_WORDS =
+  /^(preferred|bonus|nice[- ]to[- ]haves?|ideally|requirements?|(minimum|basic|required|preferred) qualifications|qualifications|what (you'll|you will) (bring|need)|what we('re| are) looking for|who you are|about (you|the role)|you (are|have|bring)|must[- ]haves?)\b/i;
+
+// Level FILTER (pipeline "Level" step). Separate from the Level column above.
+// Drop wins over keep: "Senior Associate" and a "Junior" title asking for 2+
+// years are dropped. Postings with no level and no years are dropped too.
+// "Mid-level"/"Intermediate" titles are not in this list: the years decide.
+// Internships are not in it either: they have their own rule below.
+export const LEVEL_DROP_TITLE =
+  /\b(senior|sr\.?|lead|staff|principal|head|manager|founding)\b/i;
+export const LEVEL_KEEP_TITLE = /\b(junior|jr\.?|entry([- ]level)?|graduate|new[- ]grad|associate)\b/i;
+// Required years under 2 keep a posting ("1.5 years", "18 months"); 2 or more
+// drop it. For a range like "1-3 years" the lower bound counts: that's the
+// minimum they ask. Only REQUIRED years can drop a posting.
+export const LEVEL_DROP_FROM_YEARS = 2;
+// Preferred years can only keep one: with no required years, a lowest
+// preferred count of 1 or less keeps it, the same way a Junior/Entry label does.
+export const LEVEL_MAX_YEARS = 1;
+
+// Internships: a title or source label with "intern"/"internship". They skip
+// the years rule above and are kept unless the posting is for current students
+// only or unpaid. Checked in this order against the description.
+export const INTERNSHIP = /\bintern(ship)?s?\b/i;
+export const INTERN_STUDENT_ONLY =
+  /\b(currently (pursuing|enrolled)|must be enrolled|current students?|returning to (school|university|college)|penultimate year)\b/i;
+// "graduating in 2027", "expected graduation: May 2028". Years from this one on
+// mean I'd have to still be a student.
+export const INTERN_GRADUATION_YEAR = /\bgraduat(e|es|ing|ion)\b[^.\n]{0,30}?\b(?<year>20\d\d)\b/gi;
+export const INTERN_STUDENT_FROM_YEAR = 2027;
+// Also "no stipend", "Compensation: N/A", "Stipend: not provided". "Salary:
+// not stated" is unknown pay, not unpaid, and "no pay for the first month" or
+// "Stipend: None initially" means pay starts later, so neither is dropped.
+const PAY_WORD = String.raw`(?:compensation|stipend|salary|pay)`;
+const NO_PAY = String.raw`(?:no ${PAY_WORD}|${PAY_WORD}\s*:\s*(?:none|n\/a|not (?:provided|offered|paid)))\b`;
+const PAY_LATER = String.raw`\s+(?:(?:for|during|in)\s+the\s+first|initially|at first|until)\b`;
+export const INTERN_UNPAID = new RegExp(
+  String.raw`\b(?:unpaid|for credit only|volunteer(?:s|ing)?|${NO_PAY}(?!${PAY_LATER}))\b`,
+  "i",
+);
+// The kept "pay starts later" postings. Their Level is "Internship, pay not
+// stated", since "stipend" there would otherwise count as pay stated.
+export const INTERN_PAY_LATER = new RegExp(String.raw`\b${NO_PAY}${PAY_LATER}`, "i");
+// Any sign of pay, when the API's salary field is empty.
+export const PAY_STATED =
+  /\b(paid|salary|stipend|compensation|wage|per (hour|month|year)|hourly|monthly|USD|EUR|GBP)\b|[$€£]\s?\d/i;
+
+// Values from Himalayas' `seniority` field.
+export const SOURCE_SENIOR = /senior|manager|director|executive|lead/i;
+export const SOURCE_MID = /mid/i;
+export const SOURCE_JUNIOR = /entry|junior|intern/i;
+// Level FILTER on the same field: a Senior label drops the posting, a Mid-level
+// label alone does not (the years decide); an Entry-level/Junior label is a keep signal.
+export const SOURCE_KEEP = /entry|junior/i;
+
+// ---------------------------------------------------------------------------
+// 3. STACK: which of my skills the job mentions (title + tags + description)
+// A job needs at least one CORE match to be kept. BONUS matches are listed
+// in Notes but are not enough on their own (lots of sales jobs mention "AI").
+// To make AI/LLM count as core, move that line into CORE_STACK.
+// ---------------------------------------------------------------------------
+
+export const CORE_STACK: Rule[] = [
+  { label: "TypeScript", pattern: /\btypescript\b/i },
+  { label: "React", pattern: /\breact(\.?js)?\b/i },
+  { label: "Next.js", pattern: /\bnext\.?js\b/i },
+  // (?<![-\w]) skips "multi-node" (GPU clusters); "TS/Node" still matches.
+  { label: "Node", pattern: /(?<![-\w])node(\.?js)?\b/i },
+  { label: "PostgreSQL", pattern: /\bpostgres(ql)?\b/i },
+];
+
+export const BONUS_STACK: Rule[] = [
+  { label: "NestJS", pattern: /\bnest\.?js\b/i },
+  { label: "Python", pattern: /\bpython\b/i },
+  { label: "AI/LLM", pattern: /\b(AI|LLMs?|GenAI|OpenAI|Anthropic|RAG)\b|\bmachine learning\b/ },
+  { label: "Growth/Product eng", pattern: /\b(growth|product) engineer(ing)?\b/i },
+];
+
+// ---------------------------------------------------------------------------
+// 4. ROLE: is the title in my lane? Matched against the job TITLE only.
+// A title is kept only if it matches ROLE_INCLUDE and does NOT match
+// ROLE_EXCLUDE. Exclude wins: "Backend Security Engineer" is dropped.
+// Titles matching neither ("Release Engineer", "Platform Engineer") are
+// dropped as "not in my lane".
+// ---------------------------------------------------------------------------
+
+export const ROLE_INCLUDE: Rule[] = [
+  { label: "full stack", pattern: /\bfull[- ]?stack\b/i },
+  { label: "frontend", pattern: /\bfront[- ]?end\b/i },
+  { label: "backend", pattern: /\bback[- ]?end\b/i },
+  { label: "product engineer", pattern: /\bproduct engineer/i },
+  { label: "software engineer", pattern: /\bsoftware (engineer|developer)/i },
+  // "Next.js Developer", "TypeScript Engineer", "Web Developer", ...
+  { label: "web/JS developer", pattern: /\b(web|javascript|typescript|react|node(\.?js)?|next\.?js) (engineer|developer)/i },
+  { label: "AI/automation engineer", pattern: /\b(ai|llm|automation)( agent| automation| application)? (engineer|developer)/i },
+  { label: "developer relations", pattern: /\bdeveloper relations\b|\bdevrel\b/i },
+];
+
+// Second chance for titles in neither list ("Supalite Engineer"): an
+// Engineer/Developer title whose DESCRIPTION mentions at least this many
+// CORE_STACK keywords is kept, but always as "Check" so I look at it myself.
+export const ENGINEERING_TITLE = /\b(engineer|developer)\b/i;
+export const STACK_FALLBACK_MIN_CORE = 2;
+
+export const ROLE_EXCLUDE: Rule[] = [
+  { label: "security", pattern: /\b(security|devsecops|cyber|penetration|pentest)/i },
+  { label: "FinOps", pattern: /\bfinops\b/i },
+  { label: "platform engineer", pattern: /\bplatform engineer/i },
+  { label: "design", pattern: /\bdesign(er)?\b/i },
+  { label: "data science / ML research", pattern: /\b(data scien|machine learning|ml (engineer|research)|research (scientist|engineer))/i },
+  { label: "support", pattern: /\bsupport\b/i },
+  { label: "QA / testing", pattern: /\b(qa|quality assurance|test(ing)? (engineer|automation)|sdet)\b/i },
+  { label: "sales / account mgmt", pattern: /\b(sales|account (executive|manager|management))\b/i },
+  { label: "recruiting / marketing", pattern: /\b(recruit(er|ing)|marketing manager|customer success)\b/i },
+];
+
+// ---------------------------------------------------------------------------
+// 5. EMPLOYMENT TYPE: I want full-time or contract.
+// Checked against the API's employment field + title. First match wins.
+// ---------------------------------------------------------------------------
+
+export const EMPLOYMENT_RULES: Array<{ kind: "Internship" | "Contract" | "Full-time" | "Part-time"; pattern: RegExp }> = [
+  { kind: "Internship", pattern: /\b(intern(ship)?|trainee(ship)?|praktikum|working student|werkstudent|student)\b/i },
+  // "Full or part time" (Arbeitnow) is open to full-time, so check it before part-time.
+  { kind: "Full-time", pattern: /\bfull or part[- ]?time\b/i },
+  // Part-time before Full-time/Contract: "Part-time permanent" is part-time.
+  { kind: "Part-time", pattern: /\bpart[- _]?time\b|\bparttime\b|\bteilzeit\b|\bnebentätigkeit\b/i },
+  { kind: "Contract", pattern: /\b(contract(or)?|freelance|temporary|fixed[- ]term|short[- ]term)\b/i },
+  { kind: "Full-time", pattern: /\bfull[- _]?time\b|\bfulltime\b|\bpermanent\b|\bemployee\b/i },
+];
+
+// Employment kinds that get dropped.
+export const EXCLUDED_EMPLOYMENT: EmploymentKind[] = ["Part-time", "Internship"];
+
+// ---------------------------------------------------------------------------
+// 6. REAL OPENING: talent pools and "we might hire later" posts are not jobs.
+// NOT_AN_OPENING is checked against the title AND the description.
+// NOT_AN_OPENING_TITLE is checked against the title only: real postings often
+// mention a talent pool/community in passing ("join our talent community",
+// "our voice talent pool").
+// ---------------------------------------------------------------------------
+
+export const NOT_AN_OPENING = /\b(expressions? of interest|future positions?|potential positions?)\b/i;
+export const NOT_AN_OPENING_TITLE = /\btalent (pools?|community|communities)\b/i;
