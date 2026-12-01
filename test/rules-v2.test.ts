@@ -257,3 +257,77 @@ describe("review flags together", () => {
     assert.deepEqual(kept[0]!.flags, []);
   });
 });
+
+describe("fix: Spanish-only postings and required Spanish", () => {
+  const spanish =
+    "Buscamos un desarrollador Full Stack para unirse a nuestro equipo. Trabajarás con TypeScript, React y Node.js " +
+    "en el desarrollo de productos para los clientes de la empresa. Requisitos: experiencia con APIs, " +
+    "conocimientos de PostgreSQL y ganas de aprender. Ofrecemos trabajo remoto, horario flexible y un " +
+    "equipo que te apoya en tu crecimiento profesional. Es importante que te guste colaborar con las " +
+    "personas del equipo de producto y que tengas buena comunicación.";
+  test("a posting written mostly in Spanish is flagged 'requires Spanish'", () => {
+    assert.deepEqual(languageFlags(spanish), [{ reason: "requires Spanish", detail: "posting is mostly in Spanish" }]);
+    const { kept } = runPipeline([job({ title: "Junior Full Stack Developer", description: spanish })], NOW, config);
+    assert.equal(kept[0]!.eligibility.verdict, "Check");
+    assert.ok(kept[0]!.flags.some((f) => f.reason === "requires Spanish"));
+  });
+  test("required fluent Spanish is flagged, in English or in Spanish", () => {
+    const reasons = (d: string) => languageFlags(d).map((f) => f.reason);
+    assert.deepEqual(reasons("Requires fluent Spanish."), ["requires Spanish"]);
+    assert.deepEqual(reasons("Bilingual English/Spanish."), ["requires Spanish"]);
+    assert.deepEqual(reasons("Requisitos: español fluido."), ["requires Spanish"]);
+    assert.deepEqual(reasons("Dominio del español."), ["requires Spanish"]);
+  });
+  test("English postings, and optional Spanish, are not flagged", () => {
+    const english =
+      "We are looking for a Full Stack Developer to join our team. You will work with TypeScript, React and Node.js " +
+      "on the products that our customers use every day. Requirements: experience with APIs, knowledge of " +
+      "PostgreSQL and a will to learn. We offer remote work, flexible hours and a team that supports your growth.";
+    assert.deepEqual(languageFlags(english), []);
+    assert.deepEqual(languageFlags(`${english} Spanish is a plus.`), []);
+    assert.deepEqual(languageFlags("Hola, equipo."), [], "too short to judge");
+  });
+});
+
+describe("fix: year ranges are read by their lower number", () => {
+  test("'3-30 years' and '3 to 5 years' ask for 3 and are dropped", () => {
+    assert.equal(drop("Developer", "3-30 years of experience"), "asks for 3+ years");
+    assert.equal(drop("Developer", "3 to 5 years of experience"), "asks for 3+ years");
+    assert.equal(drop("Developer", "3–30 years of experience"), "asks for 3+ years");
+  });
+  test("'2-4 years' is kept as a stretch, '1-3 years' is kept with no flag", () => {
+    assert.equal(drop("Developer", "2-4 years of experience"), null);
+    assert.equal(flag("Developer", "2-4 years of experience"), "stretch: asks 2 years");
+    assert.equal(drop("Developer", "1-3 years of experience"), null);
+    assert.equal(flag("Developer", "1-3 years of experience"), null);
+  });
+  test("other dashes join a range too: em dash, non-breaking hyphen, minus, mis-decoded en dash", () => {
+    for (const dash of ["—", "‑", "−", "~", "â\u0080\u0093"]) {
+      assert.equal(drop("Developer", `1${dash}3 years of experience`), null, JSON.stringify(dash));
+      assert.equal(drop("Developer", `2${dash}4 years of experience`), null, JSON.stringify(dash));
+      assert.equal(drop("Developer", `3${dash}30 years of experience`), "asks for 3+ years", JSON.stringify(dash));
+    }
+  });
+});
+
+describe("fix: 'where we have an office' is not open to Kosovo", () => {
+  const verdict = (locationText: string) =>
+    classifyEligibility({ title: "Developer", locationText, description: "", workplace: "remote" });
+  test("EMEA / countries where the company has an office or entity -> Check", () => {
+    for (const loc of [
+      "EMEA, where we have an office",
+      "Remote - EMEA (countries where we have entities)",
+      "Europe, in countries where we have offices",
+      "Countries where we have entities",
+      "Worldwide (where the company has a legal entity)",
+    ]) {
+      const e = verdict(loc);
+      assert.equal(e.verdict, "Check", loc);
+      assert.equal(e.reason, "only where they have an office/entity", loc);
+    }
+  });
+  test("plain EMEA is still Eligible, and US-only with an office is still Not eligible", () => {
+    assert.equal(verdict("EMEA").verdict, "Eligible");
+    assert.equal(verdict("US, where we have an office").verdict, "Not eligible");
+  });
+});

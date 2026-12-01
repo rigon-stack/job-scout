@@ -37,6 +37,13 @@ export const EU_ONLY: Rule = {
   pattern: /\bEU\b|\beuropean union\b|\bwestern europe\b|\bschengen\b/i,
 };
 
+// Location limited to the countries where the company already has an office
+// or legal entity: "EMEA, where we have an office", "Countries where we have
+// entities", "in countries where we operate". Kosovo is rarely one of them, so
+// the job is "Check", never Eligible, even when it names an open region.
+export const WHERE_COMPANY_HAS_PRESENCE =
+  /\b(?:where|in which)\s+(?:we|the company)\s+(?:currently\s+|already\s+)?(?:have|has|operate|employ|hire)\b|\bcountries\s+(?:where|in which)\b|\b(?:our|existing)\s+(?:offices?|entit(?:y|ies)|hubs?)\b/i;
+
 // Places that are NOT open to me. A job whose location mentions only these
 // (and nothing from OPEN_LOCATIONS) is "Not eligible". First match wins, so
 // LatAm comes before the broader "Americas".
@@ -134,6 +141,11 @@ export const MID_FROM_YEARS = 2;
 // years"), leave ("6 months of paid parental leave") and study lengths ("a
 // two (2) years program", "two years of your studies").
 const NUMBER = String.raw`\d{1,2}(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten`;
+// What joins a range's two numbers: hyphen, en/em dash, non-breaking hyphen,
+// minus sign, "~", "to", "or", and the en/em dash as RemoteOK sometimes sends it
+// (UTF-8 read as Latin-1: "2â\x80\x933 years"). Without these, "1—3 years"
+// was read as "3 years" and dropped.
+const RANGE_JOIN = String.raw`(?:-|–|—|‐|‑|‒|−|~|â\x80[\x93\x94]|\bto\b|\bor\b)`;
 export const YEARS_OF_EXPERIENCE = new RegExp(
   String.raw`(?<!\b(?:past|last|next|within|first|every|after)\s+)` +
     String.raw`(?<!\b(?:commitment|contract|term|duration|period|engagement|assignment)\s+(?:of\s+|for\s+)?(?:at least\s+|a minimum of\s+|minimum\s+)?)` +
@@ -141,8 +153,8 @@ export const YEARS_OF_EXPERIENCE = new RegExp(
     String.raw`(?<!\b(?:less than|fewer than|no more than|up to|under)\s+)` +
     // Never start at a range's second number ("after 6-12 months" is not "12
     // months"), and (?<![\d.]) so "1.5 years" is never read as "5 years".
-    String.raw`(?<!(?:\d|\b(?:${NUMBER}))\s*(?:-|–|\bto|\bor)\s*)(?<![\d.])\b(?<n>${NUMBER})\s*(?:\(\s*(?:${NUMBER})\s*\)\s*)?(?:\+|-?\s*plus\b|or more\b)?\s*` +
-    String.raw`(?:(?:-|–|to|or)\s*(?:${NUMBER})\s*\+?\s*)?` +
+    String.raw`(?<!(?:\d|\b(?:${NUMBER}))\s*${RANGE_JOIN}\s*)(?<![\d.])\b(?<n>${NUMBER})\s*(?:\(\s*(?:${NUMBER})\s*\)\s*)?(?:\+|-?\s*plus\b|or more\b)?\s*` +
+    String.raw`(?:${RANGE_JOIN}\s*(?:${NUMBER})\s*\+?\s*)?` +
     String.raw`(?<unit>years?|yrs?|months?)\b(?!\s+(?:ago|old|later|from now|in a row|running)\b)` +
     String.raw`(?!\s+(?:of\s+)?(?:fully\s+)?(?:paid\s+)?(?:parental|maternity|paternity|leave|sabbatical|probation(?:ary)?|notice|severance|runway|program(?:me)?|degree|course|diploma|(?:your\s+)?stud(?:y|ies))\b)` +
     String.raw`['’]?\+?(?:\s+(?:of\s+)?(?:[\w/.+-]+\s+){0,4}?experience\b)?`,
@@ -340,12 +352,13 @@ const LANGUAGES =
   "Macedonian|Estonian|Latvian|Lithuanian|Japanese|Korean|Chinese|Mandarin|Cantonese|Hindi|Vietnamese|Thai|" +
   "Indonesian|Malay|Tagalog|Filipino";
 // "fluent in English and German": English/Albanian may come first.
-const ALSO_OK = String.raw`(?:(?:english|albanian)\s*(?:,|and|&|as well as|plus)\s*)?`;
+const ALSO_OK = String.raw`(?:(?:english|albanian)\s*(?:,|\/|and|&|as well as|plus)\s*)?`;
 export const REQUIRED_LANGUAGE: RegExp[] = [
   // "fluent German", "fluency in Dutch", "native Polish speaker", "business-fluent
-  // French", "excellent command of Spanish", "fluent in English and German".
+  // French", "excellent command of Spanish", "fluent in English and German",
+  // "bilingual English/Spanish".
   new RegExp(
-    String.raw`(?<!\breact\s|\bcloud[- ])\b(?:fluen(?:t|cy)|native|proficien(?:t|cy)|business[- ](?:fluent|level|proficient)|excellent|strong|advanced)\s+` +
+    String.raw`(?<!\breact\s|\bcloud[- ])\b(?:fluen(?:t|cy)|native|proficien(?:t|cy)|business[- ](?:fluent|level|proficient)|excellent|strong|advanced|bilingual)\s+` +
       String.raw`(?:(?:command|knowledge|skills?)\s+(?:of|in)\s+)?(?:in\s+)?(?:both\s+)?${ALSO_OK}(?<lang>${LANGUAGES})\b`,
     "gi",
   ),
@@ -368,6 +381,27 @@ export const REQUIRED_LANGUAGE: RegExp[] = [
 // "fließend Deutsch", "Deutsch auf C1-Niveau", "verhandlungssicheres Deutsch".
 export const REQUIRED_GERMAN_IN_GERMAN =
   /(?<!\p{L})(?:\p{L}*deutschkenntnisse|deutsch(?:\s*\(|\s*:|\s+auf)?\s*(?:c1|c2|b2|muttersprach\p{L}*|fließend|verhandlungssicher)|(?:fließend\p{L}*|verhandlungssicher\p{L}*|sehr gut\p{L}*|exzellent\p{L}*)\s+deutsch\p{L}*)/giu;
+// Spanish-language postings: "español fluido", "dominio del español", "nivel
+// nativo de español", "fluidez en español", "español (C1)".
+export const REQUIRED_SPANISH_IN_SPANISH =
+  /(?<!\p{L})(?:(?:español|castellano)\s*(?:\(\s*|:\s*)?(?:fluido|nativo|avanzado|c1|c2|b2)|(?:dominio|fluidez|manejo)\s+(?:avanzado\s+|fluido\s+)?(?:del?\s+|en\s+)?(?:idioma\s+)?(?:español|castellano)|nivel\s+(?:nativo|avanzado|alto|fluido)\s+(?:de\s+|en\s+)?(?:español|castellano))(?!\p{L})/giu;
+
+// A posting written mostly in another language: I'd need that language at
+// work even if the text never says so. Common short words per language; the
+// language with the most hits wins. Flagged "requires <language>" when it is
+// not English, beats English, and the text has at least
+// MAIN_LANGUAGE_MIN_WORDS words (short blurbs are too noisy to judge).
+export const MAIN_LANGUAGE_MIN_WORDS = 40;
+export const LANGUAGE_WORDS: Record<string, string[]> = {
+  English: ["the", "and", "of", "to", "in", "you", "we", "with", "for", "is", "are", "our", "will", "your", "on", "be", "as", "this", "that", "have"],
+  Spanish: ["el", "los", "las", "del", "y", "que", "para", "por", "es", "nuestro", "nuestra", "tu", "sus", "como", "más", "también", "experiencia", "buscamos", "equipo", "trabajo"],
+  Portuguese: ["os", "do", "da", "dos", "das", "com", "não", "você", "nossa", "nosso", "são", "em", "ao", "experiência", "também", "mais", "equipe", "trabalho"],
+  Italian: ["il", "gli", "della", "delle", "dei", "che", "per", "sono", "nel", "nella", "è", "esperienza", "anche", "più", "lavoro"],
+  French: ["le", "les", "des", "et", "est", "pour", "avec", "nous", "vous", "une", "dans", "sur", "du", "au", "expérience", "aussi", "équipe"],
+  German: ["der", "die", "das", "und", "mit", "für", "wir", "sie", "ist", "ein", "eine", "zu", "von", "auf", "bei", "ihre", "nicht", "auch", "erfahrung"],
+  Dutch: ["het", "een", "van", "voor", "met", "zijn", "wij", "je", "jouw", "niet", "ook", "ervaring", "bij", "naar"],
+};
+
 // A language named in the TITLE: "Developer with French", "Customer Engineer
 // (Arabic speaking)", "German-speaking Account Manager".
 export const LANGUAGE_IN_TITLE = new RegExp(

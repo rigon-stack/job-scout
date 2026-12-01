@@ -24,6 +24,8 @@ import {
   KOSOVO_PLACE,
   LANGUAGE_IN_TITLE,
   LANGUAGE_OPTIONAL,
+  LANGUAGE_WORDS,
+  MAIN_LANGUAGE_MIN_WORDS,
   LEVEL_DROP_TITLE,
   LEVEL_KEEP_TITLE,
   LEVEL_MAX_YEARS,
@@ -42,6 +44,7 @@ import {
   REMOTE_WORDS,
   REQUIRED_GERMAN_IN_GERMAN,
   REQUIRED_LANGUAGE,
+  REQUIRED_SPANISH_IN_SPANISH,
   SAYS_REQUIRED,
   ROLE_EXCLUDE,
   ROLE_INCLUDE,
@@ -55,6 +58,7 @@ import {
   STACK_FALLBACK_MIN_CORE,
   STALE_DATE,
   TS_OR_NODE,
+  WHERE_COMPANY_HAS_PRESENCE,
   YEARS_OF_EXPERIENCE,
 } from "./rules.ts";
 import { config } from "./config.ts";
@@ -123,6 +127,8 @@ export function classifyEligibility(job: EligibilityInput): Eligibility {
       detail,
       workSetup: open.workSetup,
     });
+    // "EMEA, where we have an office": only their office/entity countries.
+    if (WHERE_COMPANY_HAS_PRESENCE.test(location)) return check("only where they have an office/entity", location);
     // "Anywhere in the United States", "Worldwide (US timezones)".
     if (open.label === "Worldwide" && excluded) return check(`worldwide but mentions ${excluded.label}`, location);
     // Greenhouse never says remote/office in a field, so trust only the text.
@@ -143,6 +149,9 @@ export function classifyEligibility(job: EligibilityInput): Eligibility {
   }
 
   // 6. Nothing recognisable: never guess Eligible.
+  if (WHERE_COMPANY_HAS_PRESENCE.test(location)) {
+    return { verdict: "Check", reason: "only where they have an office/entity", detail: location, workSetup: "" };
+  }
   const leftover = location.replace(REMOTE_WORDS, "").replace(/[^\p{L}]+/gu, "");
   if (leftover === "") {
     return { verdict: "Check", reason: "region not stated", detail: shown, workSetup: "" };
@@ -429,10 +438,35 @@ export function languageFlags(description: string, title = ""): Flag[] {
     if (found.has("german") || isOptionalMention(description, m.index, LANGUAGE_OPTIONAL)) continue;
     found.set("german", m[0].replace(/\s+/g, " "));
   }
+  for (const m of description.matchAll(REQUIRED_SPANISH_IN_SPANISH)) {
+    if (found.has("spanish") || isOptionalMention(description, m.index, LANGUAGE_OPTIONAL)) continue;
+    found.set("spanish", m[0].replace(/\s+/g, " "));
+  }
+  // Written mostly in another language: that language is required too.
+  const main = mainLanguage(`${title}\n${description}`);
+  if (main && main !== "English" && !found.has(main.toLowerCase())) {
+    found.set(main.toLowerCase(), `posting is mostly in ${main}`);
+  }
   return [...found].map(([lang, detail]) => ({
     reason: `requires ${lang.charAt(0).toUpperCase()}${lang.slice(1)}`,
     detail,
   }));
+}
+
+// The language most of the text is written in, by counting common short
+// words (LANGUAGE_WORDS in rules.ts), or null when the text is too short or
+// no language's words show up.
+export function mainLanguage(text: string): string | null {
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  if (words.length < MAIN_LANGUAGE_MIN_WORDS) return null;
+  const counts = new Map<string, number>(Object.keys(LANGUAGE_WORDS).map((lang) => [lang, 0]));
+  const lookup = new Map<string, string[]>();
+  for (const [lang, list] of Object.entries(LANGUAGE_WORDS)) {
+    for (const w of list) lookup.set(w, [...(lookup.get(w) ?? []), lang]);
+  }
+  for (const w of words) for (const lang of lookup.get(w) ?? []) counts.set(lang, (counts.get(lang) ?? 0) + 1);
+  const [best, hits] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
+  return hits > 0 ? best : null;
 }
 
 // Required (not "nice to have") matches of a /g pattern in the text.
