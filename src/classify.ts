@@ -21,7 +21,9 @@ import {
   INTERN_UNPAID,
   INTERNSHIP,
   JUNIOR_TITLE,
-  LEVEL_DROP_FROM_YEARS,
+  KOSOVO_PLACE,
+  LANGUAGE_IN_TITLE,
+  LANGUAGE_OPTIONAL,
   LEVEL_DROP_TITLE,
   LEVEL_KEEP_TITLE,
   LEVEL_MAX_YEARS,
@@ -35,7 +37,12 @@ import {
   OPEN_LOCATIONS,
   PAY_STATED,
   PREFERRED_WORDS,
+  PYTHON_STRONG,
+  PYTHON_TITLE,
   REMOTE_WORDS,
+  REQUIRED_GERMAN_IN_GERMAN,
+  REQUIRED_LANGUAGE,
+  SAYS_REQUIRED,
   ROLE_EXCLUDE,
   ROLE_INCLUDE,
   SAYS_REMOTE,
@@ -46,9 +53,22 @@ import {
   SOURCE_MID,
   SOURCE_SENIOR,
   STACK_FALLBACK_MIN_CORE,
+  STALE_DATE,
+  TS_OR_NODE,
   YEARS_OF_EXPERIENCE,
 } from "./rules.ts";
-import type { ClassifiedJob, Eligibility, EmploymentKind, Job, LevelResult, RoleResult, StackMatch } from "./types.ts";
+import { config } from "./config.ts";
+import type {
+  ClassifiedJob,
+  Eligibility,
+  EmploymentKind,
+  Flag,
+  Job,
+  LevelResult,
+  RoleResult,
+  StackMatch,
+  WorkSetup,
+} from "./types.ts";
 
 type EligibilityInput = Pick<Job, "title" | "locationText" | "description" | "workplace">;
 
@@ -56,12 +76,22 @@ export function classifyEligibility(job: EligibilityInput): Eligibility {
   const location = job.locationText.trim();
   const shown = location || "(empty)";
 
-  // 1. Not remote at all.
-  if (job.workplace === "hybrid" || HYBRID.test(location)) {
-    return { verdict: "Not eligible", reason: "hybrid", detail: shown, workSetup: "Hybrid" };
-  }
-  if (job.workplace === "onsite" || ON_SITE.test(location)) {
-    return { verdict: "Not eligible", reason: "on-site", detail: shown, workSetup: "On-site" };
+  // 1. Not remote at all: kept only when the office is in Kosovo.
+  const office: WorkSetup | null =
+    job.workplace === "hybrid" || HYBRID.test(location)
+      ? "Hybrid"
+      : job.workplace === "onsite" || ON_SITE.test(location)
+        ? "On-site"
+        : null;
+  if (office) {
+    const kind = office === "Hybrid" ? "hybrid" : "on-site";
+    if (!KOSOVO_PLACE.test(location)) return { verdict: "Not eligible", reason: kind, detail: shown, workSetup: office };
+    const flag = DESCRIPTION_RED_FLAGS.find((r) => r.pattern.test(job.description));
+    if (flag) {
+      const detail = job.description.match(flag.pattern)?.[0] ?? flag.label;
+      return { verdict: "Check", reason: `${kind} in Kosovo, but description says ${flag.label}`, detail, workSetup: office };
+    }
+    return { verdict: "Eligible", reason: `${kind} in Kosovo`, detail: location, workSetup: office };
   }
 
   // 2. A region in the title ("Engineer (AMER/APAC)") beats the location
@@ -185,6 +215,8 @@ export function yearsAsked(description: string): { required: YearsCount[]; prefe
 
 const lowest = (years: YearsCount[]): YearsCount | null =>
   years.length > 0 ? years.reduce((a, b) => (b.n < a.n ? b : a)) : null;
+const highest = (years: YearsCount[]): YearsCount | null =>
+  years.length > 0 ? years.reduce((a, b) => (b.n > a.n ? b : a)) : null;
 
 // Does the title or the source's label say internship? See INTERNSHIP in rules.ts.
 export function internshipSignal(job: Pick<Job, "title" | "sourceSeniority">): { reason: string; detail: string } | null {
@@ -206,8 +238,12 @@ export function internshipDropReason(description: string): string | null {
 }
 
 // Level filter: returns why a posting is dropped, or null to keep it.
-// Drop rules are checked first so they win over keep rules.
-export function levelDropReason(job: Pick<Job, "title" | "description" | "sourceSeniority">): string | null {
+// Drop rules are checked first so they win over keep rules. Postings with no
+// level and no years are kept (levelFlag marks them "Check").
+export function levelDropReason(
+  job: Pick<Job, "title" | "description" | "sourceSeniority">,
+  dropFromYears = config.levelDropFromYears,
+): string | null {
   const dropTitle = job.title.match(LEVEL_DROP_TITLE);
   if (dropTitle) return `title says ${dropTitle[0]}`;
 
@@ -220,18 +256,39 @@ export function levelDropReason(job: Pick<Job, "title" | "description" | "source
   if (SOURCE_SENIOR.test(tag)) return `source says ${tag}`;
 
   // Highest REQUIRED "N years of experience" is the real requirement. Preferred
-  // years never drop a posting (see LEVEL_MAX_YEARS in rules.ts).
-  const { required, preferred } = yearsAsked(job.description);
-  const maxRequired = required.length > 0 ? Math.max(...required.map((y) => y.n)) : null;
-  if (maxRequired !== null && maxRequired >= LEVEL_DROP_FROM_YEARS) return `asks for ${LEVEL_DROP_FROM_YEARS}+ years`;
+  // years never drop a posting.
+  const max = highest(yearsAsked(job.description).required);
+  if (max && max.n >= dropFromYears) return `asks for ${dropFromYears}+ years`;
+  return null;
+}
 
-  if (LEVEL_KEEP_TITLE.test(job.title)) return null;
-  if (SOURCE_KEEP.test(tag)) return null;
-  if (maxRequired !== null) return null;
-  // No required years: a lowest preferred count of 1 or less keeps it.
+// "1.5", "2", "0.8" (10 months)
+const formatYears = (n: number) => String(Math.round(n * 10) / 10);
+
+// For a posting the Level filter KEEPS: a reason to check its level, or null
+// when the level clearly fits. Kept postings requiring `stretchFromYears` or
+// more get "stretch: asks N years"; postings with no level label and no years
+// get "no level or years stated".
+export function levelFlag(
+  job: Pick<Job, "title" | "description" | "sourceSeniority">,
+  stretchFromYears = config.levelStretchFromYears,
+): Flag | null {
+  if (internshipSignal(job)) return null; // their own Level value says it
+  const { required, preferred } = yearsAsked(job.description);
+  const max = highest(required);
+  if (max) {
+    return max.n >= stretchFromYears ? { reason: `stretch: asks ${formatYears(max.n)} years`, detail: max.text } : null;
+  }
+  const tag = job.sourceSeniority.join(", ");
+  if (LEVEL_KEEP_TITLE.test(job.title) || SOURCE_KEEP.test(tag)) return null;
   const minPreferred = lowest(preferred);
   if (minPreferred && minPreferred.n <= LEVEL_MAX_YEARS) return null;
-  return "no level or years stated";
+  if (minPreferred) {
+    return { reason: `only preferred years stated (${formatYears(minPreferred.n)}+)`, detail: minPreferred.text };
+  }
+  const mid = job.title.match(MID_TITLE)?.[0] ?? (SOURCE_MID.test(tag) ? tag : null);
+  if (mid) return { reason: "mid-level, no years stated", detail: mid };
+  return { reason: "no level or years stated", detail: "" };
 }
 
 // A sentence ends at a newline, ";" or a "." followed by a space ("Node.js" is
@@ -260,6 +317,11 @@ export function isCompanyYears(text: string, index: number, length: number): boo
 // Is the years count starting at text[index] marked as preferred ("nice to
 // have", "a plus", ...)? See PREFERRED_WORDS in rules.ts.
 export function isPreferredYears(text: string, index: number): boolean {
+  return preferredInSentence(text, index) || preferredByHeading(text, index);
+}
+
+// The sentence itself marks the mention at text[index] as preferred.
+function preferredInSentence(text: string, index: number): boolean {
   // `rest` runs from the years to the end of the sentence, so a word inside
   // the match counts too ("3+ years of preferred experience").
   const { before, rest } = sentenceAt(text, index);
@@ -271,7 +333,11 @@ export function isPreferredYears(text: string, index: number): boolean {
     const gap = rest.slice(0, word.index);
     if (!gap.includes(",") && (!gap.includes("(") || /^[^(]*\(\s*$/.test(gap))) return true;
   }
+  return false;
+}
 
+// The nearest heading above text[index] is a preferred one ("Nice to have:").
+function preferredByHeading(text: string, index: number): boolean {
   // Nearest heading above the years' line decides the section. A bullet line
   // is only a heading if it ends with ":" ("- Ideally a CS degree" is not).
   const linesAbove = text.slice(0, index).split("\n").slice(0, -1).reverse();
@@ -321,12 +387,98 @@ export function classifyEmployment(job: Pick<Job, "employmentType" | "title">): 
   return EMPLOYMENT_RULES.find((r) => r.pattern.test(text))?.kind ?? "Not stated";
 }
 
-export function classify(job: Job): ClassifiedJob {
+// ---------------------------------------------------------------------------
+// Review flags (section 7 of rules.ts): reasons to keep a posting as "Check".
+// ---------------------------------------------------------------------------
+
+// Is this mention marked optional? PREFERRED_WORDS (same sentence, or a
+// heading above), or a language-only word like "advantage" in the sentence.
+// A sentence that itself says "required"/"must" is never optional.
+function isOptionalMention(text: string, index: number, extra?: RegExp): boolean {
+  if (preferredInSentence(text, index)) return true;
+  const { before, rest } = sentenceAt(text, index);
+  // Language-only words ("advantage", "von Vorteil") count in the same clause
+  // only: "Fluent German required, Spanish an advantage" still requires German.
+  if (extra) {
+    const clause = (before.split(",").pop() ?? "") + (rest.split(",")[0] ?? "");
+    if (extra.test(clause)) return true;
+  }
+  // Headings are a guess (see isPreferredYears); "required" in the sentence wins.
+  if (SAYS_REQUIRED.test(before + rest)) return false;
+  return preferredByHeading(text, index);
+}
+
+// One flag per required language: "requires German", "requires Polish".
+// A language in the title ("Developer with French") counts as required.
+export function languageFlags(description: string, title = ""): Flag[] {
+  const found = new Map<string, string>();
+  for (const m of title.matchAll(LANGUAGE_IN_TITLE)) {
+    const lang = m.groups?.lang ?? m.groups?.lang2 ?? "";
+    if (lang && !found.has(lang.toLowerCase())) found.set(lang.toLowerCase(), `title: ${m[0]}`);
+  }
+  for (const pattern of REQUIRED_LANGUAGE) {
+    for (const m of description.matchAll(pattern)) {
+      const lang = m.groups?.lang ?? "";
+      // Must be written as a language name ("Polish", not "polish").
+      if (!/^[A-Z]/.test(lang) || found.has(lang.toLowerCase())) continue;
+      if (isOptionalMention(description, m.index, LANGUAGE_OPTIONAL)) continue;
+      found.set(lang.toLowerCase(), m[0].replace(/\s+/g, " "));
+    }
+  }
+  for (const m of description.matchAll(REQUIRED_GERMAN_IN_GERMAN)) {
+    if (found.has("german") || isOptionalMention(description, m.index, LANGUAGE_OPTIONAL)) continue;
+    found.set("german", m[0].replace(/\s+/g, " "));
+  }
+  return [...found].map(([lang, detail]) => ({
+    reason: `requires ${lang.charAt(0).toUpperCase()}${lang.slice(1)}`,
+    detail,
+  }));
+}
+
+// Required (not "nice to have") matches of a /g pattern in the text.
+function requiredMatches(text: string, pattern: RegExp): string[] {
+  return [...text.matchAll(pattern)].filter((m) => !isOptionalMention(text, m.index)).map((m) => m[0]);
+}
+
+// Strong Python is the main requirement and TypeScript/Node is missing or
+// only a plus.
+export function pythonHeavyFlag(job: Pick<Job, "title" | "description">): Flag | null {
+  const strong = PYTHON_STRONG.flatMap((p) => requiredMatches(job.description, p));
+  const inTitle = PYTHON_TITLE.test(job.title);
+  if (strong.length === 0 && !inTitle) return null;
+  // TS_OR_NODE has the g flag (for matchAll), so test the title with a copy.
+  if (new RegExp(TS_OR_NODE.source, "i").test(job.title)) return null;
+  if (requiredMatches(job.description, TS_OR_NODE).length > 0) return null;
+  return { reason: "Python-heavy", detail: inTitle ? job.title : (strong[0] ?? "") };
+}
+
+// A launch, deadline or start date in a year before `now`'s year.
+export function staleFlag(description: string, now: Date): Flag | null {
+  for (const m of description.matchAll(STALE_DATE)) {
+    if (Number(m.groups?.year) < now.getFullYear()) {
+      return { reason: "possibly an old repost", detail: m[0].replace(/\s+/g, " ") };
+    }
+  }
+  return null;
+}
+
+// Every review flag for a posting, in a fixed order.
+export function reviewFlags(job: Job, now: Date): Flag[] {
+  return [
+    levelFlag(job),
+    ...languageFlags(job.description, job.title),
+    pythonHeavyFlag(job),
+    staleFlag(job.description, now),
+  ].filter((f): f is Flag => f !== null);
+}
+
+export function classify(job: Job, now = new Date()): ClassifiedJob {
   return {
     ...job,
     eligibility: classifyEligibility(job),
     level: classifyLevel(job),
     stack: matchStack(job),
     employment: classifyEmployment(job),
+    flags: reviewFlags(job, now),
   };
 }

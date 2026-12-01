@@ -20,14 +20,36 @@ async function waitForHost(host: string): Promise<void> {
   lastCallAt.set(host, Date.now());
 }
 
+// How long to wait after an HTTP 429. Retry-After is either seconds ("30") or
+// an HTTP date; anything missing or unreadable uses `fallbackMs`. Never more
+// than `maxMs`, never less than 0.
+export function retryAfterMs(header: string | null, fallbackMs: number, maxMs: number, now = Date.now()): number {
+  let ms = fallbackMs;
+  if (header !== null && header.trim() !== "") {
+    const value = header.trim();
+    if (/^\d+(\.\d+)?$/.test(value)) ms = Number(value) * 1000;
+    else if (!Number.isNaN(Date.parse(value))) ms = Date.parse(value) - now;
+  }
+  return Math.min(Math.max(ms, 0), maxMs);
+}
+
 // Plain GET that returns parsed JSON, with a clear User-Agent.
 // Gives up after 30 seconds so one slow server can't hang the whole run.
+// On HTTP 429 it waits (see retryAfterMs) and tries exactly once more.
 export async function getJson(url: string): Promise<unknown> {
-  await waitForHost(new URL(url).host);
-  const res = await fetch(url, {
-    headers: { "User-Agent": config.userAgent, Accept: "application/json" },
-    signal: AbortSignal.timeout(30_000),
-  });
+  const host = new URL(url).host;
+  const get = async () => {
+    await waitForHost(host);
+    return fetch(url, {
+      headers: { "User-Agent": config.userAgent, Accept: "application/json" },
+      signal: AbortSignal.timeout(30_000),
+    });
+  };
+  let res = await get();
+  if (res.status === 429) {
+    await sleep(retryAfterMs(res.headers.get("retry-after"), config.retryWaitMs, config.retryMaxWaitMs));
+    res = await get();
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res.json();
 }

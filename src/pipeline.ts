@@ -92,7 +92,7 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
   const opening = filterStep("Real opening", fresh.kept, notAnOpeningReason);
   reports.push(opening.report);
 
-  const classified = opening.kept.map(classify);
+  const classified = opening.kept.map((j) => classify(j, now));
 
   const eligible = filterStep("Eligibility", classified, (j) =>
     j.eligibility.verdict === "Not eligible" ? j.eligibility.reason : null,
@@ -146,13 +146,23 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
   });
   reports.push(oneRow.report);
 
+  // Any review flag (stretch, no level stated, required language, Python-heavy,
+  // old repost) makes the verdict "Check". The location reason is kept.
+  const flagged = oneRow.kept.map((j): ClassifiedJob =>
+    j.flags.length > 0 && j.eligibility.verdict === "Eligible"
+      ? { ...j, eligibility: { ...j.eligibility, verdict: "Check" } }
+      : j,
+  );
+  const flagCounts = new Map<string, number>();
+  for (const j of flagged) for (const f of j.flags) flagCounts.set(f.reason, (flagCounts.get(f.reason) ?? 0) + 1);
+
   // Best matches first: Eligible before Check, then more stack matches, then newest.
-  const kept: ClassifiedJob[] = oneRow.kept.sort(
+  const kept: ClassifiedJob[] = flagged.sort(
     (a, b) =>
       Number(b.eligibility.verdict === "Eligible") - Number(a.eligibility.verdict === "Eligible") ||
       b.stack.core.length + b.stack.bonus.length - (a.stack.core.length + a.stack.bonus.length) ||
       (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0),
   );
 
-  return { kept, reports };
+  return { kept, reports, flagCounts };
 }

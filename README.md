@@ -12,6 +12,7 @@ npm install          # once (only installs TypeScript for type checking)
 npm start            # uses API responses cached in cache/ for up to 1 hour
 npm run refresh      # ignore the cache and fetch again
 npm start -- --max-age 14   # job-site postings up to 14 days old (default 30)
+npm start -- --check-boards resend n8n   # which board slugs return jobs (no search)
 npm test             # unit tests
 npm run typecheck    # tsc --noEmit
 npm run samples      # re-save one raw response per source into samples/
@@ -25,20 +26,33 @@ boards keep their own 90-day limit. The value must be a whole number, 1 or more:
 anything else (`abc`, `-3`, no number) stops with an error before fetching. It
 can be combined with `--refresh`: `npm run refresh -- --max-age 7`.
 
+`--check-boards [slug ...]` tries each slug on Greenhouse, Lever and Ashby and
+prints, per slug, which platform has a board and how many jobs (and remote
+jobs) it lists, then a ready-to-paste list per platform for
+`config.companies`. Without slugs it checks the ones already in the config. It
+doesn't run the search, isn't cached, and keeps calls to one host 1 second
+apart. A slug that returns jobs can still be a different company (Greenhouse
+`remote` is General Assembly), so look at one posting before adding it.
+
 ## Output
 
 - `output/jobs-YYYY-MM-DD.csv`: tracker columns with a header row, best matches
   first. Notes says why each job was kept and how many days ago it was posted.
   Tracker column Q (Furthest stage) is left empty.
-- `output/review-YYYY-MM-DD.md`: the same jobs as a readable table (company,
-  role, source, verdict and reason, posted date, link) for reviewing.
+- `output/review-YYYY-MM-DD.md`: the same jobs as a readable table for
+  reviewing: company, role, source, verdict (Eligible / Check), every reason
+  and note (the location reason, then each review flag in bold with its
+  evidence), level, posted date, and link. Long evidence such as Himalayas'
+  country lists is cut at 120 characters.
 
 ## Where to change things
 
 | I want to…                                   | Edit                         |
 | -------------------------------------------- | ---------------------------- |
-| add/remove companies                         | `src/config.ts` → `companies`|
+| add/remove companies                         | `src/config.ts` → `companies` (test slugs with `--check-boards`) |
 | change Himalayas searches, max age, cache    | `src/config.ts` (or `--max-age` for one run) |
+| change the years threshold / stretch note    | `src/config.ts` → `levelDropFromYears`, `levelStretchFromYears` |
+| change languages, Python-heavy, old-repost words | `src/rules.ts` section 7 |
 | change keywords, regions, level words        | `src/rules.ts`               |
 | make AI/LLM count as a core skill            | move it into `CORE_STACK` in `src/rules.ts` |
 
@@ -51,12 +65,19 @@ can be combined with `--refresh`: `npm run refresh -- --max-age 7`.
 4. **Real opening**: drop talent pools: "Talent Pool" / "Talent Community" in the title;
    "Expression of Interest", "Future Position", "potential position" in title or description.
 5. **Eligibility**: Eligible / Check / Not eligible, from location (+ title region; description only downgrades).
+   Hybrid and on-site postings are kept only when the location is in Kosovo
+   (Kosovo/Kosova or a Kosovo city such as Prishtina/Pristina/Prishtinë,
+   Prizren, Peja, Gjakova, Mitrovica, Ferizaj, Gjilan): "Pristina (On-site)"
+   and "Hybrid - Prishtina, Kosovo" are Eligible, "Hybrid - Berlin" is dropped.
+   Anywhere else a posting must be remote and open to Kosovo, as before.
 6. **Level**: title (senior, experienced, lead, staff…) → "N+ years of experience"
    (4+ = Senior) → source seniority; the column reads years the same way as the
    filter (required years only; preferred 1 or less reads as Junior). The Level
    filter: the years asked decide, not the title. It keeps a posting asking for
-   under 2 years ("1 year", "1.5 years", "18 months") and drops one asking for
-   2 or more. Only REQUIRED years count: years marked "preferred", "preferably",
+   under 3 years and drops one asking for 3 or more (`levelDropFromYears` in
+   `src/config.ts`). Kept postings asking 1.5 years or more
+   (`levelStretchFromYears`) are marked **Check** with "stretch: asks N
+   years" ("1.5 years", "18 months", "2+ years"). Only REQUIRED years count: years marked "preferred", "preferably",
    "nice to have", "a plus", "bonus" or "ideally" (in the same sentence, right
    after the years as in "2+ years experience (preferred)", or under a heading
    like "Preferred Qualifications") never drop a posting. A bullet line such as
@@ -73,18 +94,22 @@ can be combined with `--refresh`: `npm run refresh -- --max-age 7`.
    1 year"), caps ("less than 5 years", "up to 2 years") and leave ("6 months
    of paid parental leave") don't count.
    With several required counts the highest counts; in a range the lower number
-   counts ("1-3 years" = 1). Senior, Lead, Staff, Principal, Head, Manager and
-   Founding titles and Himalayas Senior, Manager, Director, Executive and Lead
-   labels always drop. Internships (an Intern/Internship title or label) skip
-   the years rule: they drop when only current students can apply ("currently
+   counts ("1-3 years" = 1; "2-4 years" = 2: kept, "stretch: asks 2 years").
+   Senior, Sr, Lead, Staff, Principal, Head and Manager titles and
+   Himalayas/Jobicy Senior, Manager, Director, Executive and Lead labels always
+   drop. A "Founding" title is decided by the years like any other.
+   Internships (an Intern/Internship title or label) skip the years rule: they drop when only current students can apply ("currently
    enrolled", "graduating in 2027" or later…) or when unpaid ("unpaid", "for
    credit only"…), and are kept otherwise with Level "Internship", or
    "Internship, pay not stated" when no pay is mentioned. A
    "Mid-level"/"Intermediate" title or Himalayas "Mid-level" label alone
-   doesn't drop: the years decide. With no
-   required years, a posting is kept only for a Junior, Jr, Entry-level,
+   doesn't drop: the years decide.
+   No required years never drops a posting. A Junior, Jr, Entry-level,
    Graduate, New Grad or Associate title, a Himalayas Entry-level or Junior
-   label, or a lowest preferred count of about 1 year or less.
+   label, or a lowest preferred count of about 1 year or less is a clear level.
+   Otherwise the posting is kept as **Check** with "no level or years stated"
+   ("mid-level, no years stated" for a Mid-level title or label, "only
+   preferred years stated (N+)" when only preferred years above 1 are given).
 7. **Role**: keep only titles in `ROLE_INCLUDE` (full stack, frontend, backend,
    product/software/AI engineer, developer relations…) and not in `ROLE_EXCLUDE`
    (security, design, support, QA…). Second chance: an "Engineer"/"Developer"
@@ -94,6 +119,43 @@ can be combined with `--refresh`: `npm run refresh -- --max-age 7`.
    postings that passed the Level step (working student/trainee still drop).
 10. **Same role, 2nd region**: keep one row per company + title (one board can
     post the same role for several regions).
+11. **Review flags**: nothing is dropped here. Any of these makes a kept
+    posting **Check**, and each one shows in the review file with its evidence:
+    - "stretch: asks N years" and "no level or years stated" (step 6).
+    - "requires <language>": the description REQUIRES fluency in a language
+      other than English or Albanian ("fluent German required", "native
+      Polish", "German (C1)", "must speak Spanish", "sehr gute
+      Deutschkenntnisse"), or the title names one ("… with French",
+      "(Arabic speaking)"). Not flagged when marked nice to have / a plus /
+      an advantage / von Vorteil in the same clause, or under a "Nice to
+      have" heading. A sentence that says "required" or "must" always counts.
+    - "Python-heavy": strong Python is the main requirement ("strong Python",
+      "Python expert", "N years of Python", FastAPI/Django/Flask as the
+      stack, or Python in the title) and TypeScript/Node is missing or only a
+      plus.
+    - "possibly an old repost": a launch, deadline or start date in an
+      earlier year ("launching in April 2025", "Application deadline: March
+      2025", "Start date: January 2024"). Past events ("launched in 2019")
+      don't count.
+
+## Sources
+
+| Source | What we fetch | Terms we follow |
+| --- | --- | --- |
+| Greenhouse, Lever, Ashby | each board in `config.companies` | public board APIs |
+| Himalayas | 10 searches (`himalayasQueries`), `country=XK`, paged up to 100 jobs each (5 pages of 20) | free, no key; credit + link back |
+| Remotive | 4 searches | max ~4 calls a day; credit + link back |
+| Remote OK | one call | credit + link back |
+| Arbeitnow | one call | free public API; link back |
+| Jobicy | `industry=engineering`, last 7 days, up to 3 pages of 100 | free, no key; credit Jobicy and keep its link; at most one pass an hour, so kept an hour even with `--refresh` |
+| Working Nomads | one call to the "API" link in their site footer (~40 latest jobs) | no key; their terms only forbid commercial use and competing services |
+
+Checked and not added: We Work Remotely. Its RSS feeds load, but its terms
+page refuses automated clients (HTTP 403), so the terms could not be checked.
+
+On HTTP 429 a request waits for the server's Retry-After (10 seconds when it
+sends none, never more than 60) and retries once; a second 429 fails only
+that source.
 
 ## API etiquette
 
@@ -101,5 +163,5 @@ Every request sends a User-Agent naming this tool. Responses are cached for an
 hour, and calls to the same host are at least 1 second apart. Remotive runs one
 search per term in `remotiveSearches` and asks for max ~4 calls a day, so its
 responses are kept for 24 hours even with `--refresh`. Remotive,
-Remote OK and Himalayas require crediting them and linking back: the Job link
-is always their URL, and Notes says "via <source>".
+Remote OK, Himalayas, Jobicy and Working Nomads ask to be credited with a link
+back: the Job link is always their URL, and Notes says "via <source>".

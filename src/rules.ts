@@ -17,9 +17,15 @@ type Rule = { label: string; pattern: RegExp };
 // Location says this job is open to me. First match wins, so order matters.
 // "Worldwide" words are only trusted when the location names no restricted
 // place too ("Anywhere in the United States" is Check, not Eligible).
+// Kosovo, or a city in Kosovo, in Albanian or Serbian spelling. `\p{L}` instead
+// of `\b` because `\b` doesn't see "ë"/"ć" as letters ("Prishtinë").
+export const KOSOVO_PLACE =
+  /(?<!\p{L})(kosovo|kosova|kosovë|prishtin[aeë]|pri[sš]tina|prizren|pej[aë]|pe[cć]|gjakov[aeë]|[dđ]akovica|mitrovic[aeë]|ferizaj|uro[sš]evac|gjilan|gnjilane|podujev[aeë]|vushtrri|suharek[aeë]|rahovec|fush[eë] kosov[aeë]|lipjan|drenas|malishev[aeë]|skenderaj|de[cç]an|istog|dragash|obiliq|shtime|ka[cç]anik)(?!\p{L})/iu;
+
 export const OPEN_LOCATIONS: Array<Rule & { workSetup: WorkSetup }> = [
   { label: "Worldwide", pattern: /\b(worldwide|anywhere|global(ly)?|international)\b/i, workSetup: "Remote (worldwide)" },
-  { label: "Kosovo/Balkans", pattern: /\b(kosovo|balkans?)\b/i, workSetup: "Remote (EMEA)" },
+  { label: "Kosovo", pattern: KOSOVO_PLACE, workSetup: "Remote (EMEA)" },
+  { label: "Balkans", pattern: /\bbalkans?\b/i, workSetup: "Remote (EMEA)" },
   { label: "EMEA", pattern: /\bemea\b/i, workSetup: "Remote (EMEA)" },
   { label: "Europe", pattern: /\beurope\b/i, workSetup: "Remote (EMEA)" },
 ];
@@ -54,7 +60,8 @@ export const EXCLUDED_LOCATIONS: Array<Rule & { workSetup: WorkSetup }> = [
 // (Has the `g` flag for .replace(); don't use it with .test().)
 export const REMOTE_WORDS = /\b(remote|remoto|job|fully|100%|only|work from home|wfh)\b/gi;
 
-// Location or API field saying the job is not remote.
+// Location or API field saying the job is not remote. Hybrid and on-site jobs
+// are kept only when the location is in Kosovo (KOSOVO_PLACE).
 export const HYBRID = /\bhybrid\b/i;
 export const ON_SITE = /\b(on[- ]?site|in[- ]office|office[- ]based)\b/i;
 // Greenhouse has no remote/office field, so its location must say "remote".
@@ -175,22 +182,21 @@ export const PREFERRED_WORDS = /\b(preferred|preferably|nice[- ]to[- ]haves?|a p
 // ("- Ideally a CS degree") is only a heading if it ends with ":".
 export const HEADING_MAX_LENGTH = 60;
 export const HEADING_WORDS =
-  /^(preferred|bonus|nice[- ]to[- ]haves?|ideally|requirements?|(minimum|basic|required|preferred) qualifications|qualifications|what (you'll|you will) (bring|need)|what we('re| are) looking for|who you are|about (you|the role)|you (are|have|bring)|must[- ]haves?)\b/i;
+  /^(preferred|bonus|nice[- ]to[- ]haves?|ideally|(language )?requirements?|languages?|(minimum|basic|required|preferred) qualifications|qualifications|what (you'll|you will) (bring|need)|what we('re| are) looking for|who you are|about (you|the role)|you (are|have|bring)|must[- ]haves?)\b/i;
 
 // Level FILTER (pipeline "Level" step). Separate from the Level column above.
-// Drop wins over keep: "Senior Associate" and a "Junior" title asking for 2+
-// years are dropped. Postings with no level and no years are dropped too.
-// "Mid-level"/"Intermediate" titles are not in this list: the years decide.
-// Internships are not in it either: they have their own rule below.
+// Drop wins over keep: "Senior Associate" and a "Junior" title asking for 3+
+// years are dropped. Postings with no level and no years are KEPT as "Check".
+// "Mid-level"/"Intermediate" and "Founding" titles are not in this list: the
+// years decide. Internships are not in it either: they have their own rule below.
 export const LEVEL_DROP_TITLE =
-  /\b(senior|sr\.?|lead|staff|principal|head|manager|founding)\b/i;
+  /\b(senior|sr\.?|lead|staff|principal|head|manager)\b/i;
 export const LEVEL_KEEP_TITLE = /\b(junior|jr\.?|entry([- ]level)?|graduate|new[- ]grad|associate)\b/i;
-// Required years under 2 keep a posting ("1.5 years", "18 months"); 2 or more
-// drop it. For a range like "1-3 years" the lower bound counts: that's the
-// minimum they ask. Only REQUIRED years can drop a posting.
-export const LEVEL_DROP_FROM_YEARS = 2;
-// Preferred years can only keep one: with no required years, a lowest
-// preferred count of 1 or less keeps it, the same way a Junior/Entry label does.
+// The years threshold is in config.ts (levelDropFromYears, levelStretchFromYears).
+// For a range like "1-3 years" the lower bound counts: that's the minimum they
+// ask. Only REQUIRED years can drop a posting.
+// With no required years, a Junior/Entry label or a lowest preferred count of
+// LEVEL_MAX_YEARS or less is a clear level; anything else is kept as "Check".
 export const LEVEL_MAX_YEARS = 1;
 
 // Internships: a title or source label with "intern"/"internship". They skip
@@ -317,3 +323,85 @@ export const EXCLUDED_EMPLOYMENT: EmploymentKind[] = ["Part-time", "Internship"]
 
 export const NOT_AN_OPENING = /\b(expressions? of interest|future positions?|potential positions?)\b/i;
 export const NOT_AN_OPENING_TITLE = /\btalent (pools?|community|communities)\b/i;
+
+// ---------------------------------------------------------------------------
+// 7. REVIEW FLAGS: kept, but marked "Check" with a reason. Checked against the
+// DESCRIPTION (and title where said). Mentions marked as preferred / nice to
+// have (PREFERRED_WORDS, same sentence or under a "Nice to have:" heading)
+// don't count.
+// ---------------------------------------------------------------------------
+
+// Required languages other than English and Albanian -> "requires <language>".
+// The language name must be capitalised in the text, so "a strong eye for
+// polish" is not Polish.
+const LANGUAGES =
+  "German|French|Spanish|Italian|Dutch|Polish|Portuguese|Swedish|Danish|Norwegian|Finnish|Icelandic|Czech|Slovak|" +
+  "Slovenian|Hungarian|Romanian|Bulgarian|Greek|Turkish|Hebrew|Arabic|Russian|Ukrainian|Serbian|Croatian|Bosnian|" +
+  "Macedonian|Estonian|Latvian|Lithuanian|Japanese|Korean|Chinese|Mandarin|Cantonese|Hindi|Vietnamese|Thai|" +
+  "Indonesian|Malay|Tagalog|Filipino";
+// "fluent in English and German": English/Albanian may come first.
+const ALSO_OK = String.raw`(?:(?:english|albanian)\s*(?:,|and|&|as well as|plus)\s*)?`;
+export const REQUIRED_LANGUAGE: RegExp[] = [
+  // "fluent German", "fluency in Dutch", "native Polish speaker", "business-fluent
+  // French", "excellent command of Spanish", "fluent in English and German".
+  new RegExp(
+    String.raw`(?<!\breact\s|\bcloud[- ])\b(?:fluen(?:t|cy)|native|proficien(?:t|cy)|business[- ](?:fluent|level|proficient)|excellent|strong|advanced)\s+` +
+      String.raw`(?:(?:command|knowledge|skills?)\s+(?:of|in)\s+)?(?:in\s+)?(?:both\s+)?${ALSO_OK}(?<lang>${LANGUAGES})\b`,
+    "gi",
+  ),
+  // "German (fluent)", "German: C1", "German is required", "German language
+  // skills are a must", "Polish and English fluency", "German speaker".
+  new RegExp(
+    String.raw`\b(?<lang>${LANGUAGES})\s*(?:\(\s*|:\s*)?(?:and\s+english\s+)?` +
+      String.raw`(?:(?:language\s+)?(?:skills\s+)?(?:fluency|fluent|native|mother tongue|speaker|proficiency|C1|C2|B2)\b|` +
+      String.raw`(?:language\s+)?(?:skills\s+)?(?:is|are)\s+(?:required|a must|mandatory|essential)\b)`,
+    "gi",
+  ),
+  // "must speak German", "ability to speak and write French fluently".
+  new RegExp(
+    String.raw`\b(?:must|need to|required to|able to|ability to)\s+(?:speak|write|communicate)(?:\s+and\s+(?:write|speak))?\s+` +
+      String.raw`(?:fluently\s+)?(?:in\s+)?${ALSO_OK}(?<lang>${LANGUAGES})\b`,
+    "gi",
+  ),
+];
+// German-language postings (mostly Arbeitnow): "sehr gute Deutschkenntnisse",
+// "fließend Deutsch", "Deutsch auf C1-Niveau", "verhandlungssicheres Deutsch".
+export const REQUIRED_GERMAN_IN_GERMAN =
+  /(?<!\p{L})(?:\p{L}*deutschkenntnisse|deutsch(?:\s*\(|\s*:|\s+auf)?\s*(?:c1|c2|b2|muttersprach\p{L}*|fließend|verhandlungssicher)|(?:fließend\p{L}*|verhandlungssicher\p{L}*|sehr gut\p{L}*|exzellent\p{L}*)\s+deutsch\p{L}*)/giu;
+// A language named in the TITLE: "Developer with French", "Customer Engineer
+// (Arabic speaking)", "German-speaking Account Manager".
+export const LANGUAGE_IN_TITLE = new RegExp(
+  String.raw`\b(?<lang>${LANGUAGES})[- ](?:speaking|speaker)\b|\bwith (?:fluent )?(?<lang2>${LANGUAGES})\b`,
+  "g",
+);
+// A sentence that says the mention is required is never optional, whatever
+// heading it sits under ("Fluent / near-native French is required.").
+export const SAYS_REQUIRED = /\b(required|mandatory|must|essential)\b/i;
+// Extra "nice to have" words for languages ("German is an advantage", "Deutsch
+// von Vorteil"), on top of PREFERRED_WORDS.
+export const LANGUAGE_OPTIONAL = /\b(advantage|advantageous|beneficial|helpful|optional|von vorteil|wünschenswert)\b/i;
+
+// Python-heavy: strong Python is the main requirement and TypeScript/Node is
+// missing or only a plus -> "Python-heavy". Any of these (not marked
+// preferred), or "Python" in the title, counts as strong Python.
+const NUM = String.raw`\d{1,2}(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten`;
+export const PYTHON_STRONG: RegExp[] = [
+  /\bstrong\s+(?:[\w-]+\s+){0,3}?python\b/gi, // "strong Python", "strong experience with Python"
+  /\bpython\s+(?:expert(?:ise)?|guru|specialist|engineer|developer)\b/gi,
+  /\b(?:expert(?:ise)?|mastery|deep (?:knowledge|expertise|experience)|advanced|expert[- ]level|proficien(?:t|cy))\s+(?:(?:in|with|of)\s+)?python\b/gi,
+  new RegExp(String.raw`\b(?:${NUM})\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:[\w-]+\s+){0,3}?python\b`, "gi"), // "3 years of Python"
+  /\b(?:fastapi|django|flask)\b/gi, // Python web framework as the stack
+];
+export const PYTHON_TITLE = /\bpython\b/i;
+// TypeScript/Node in the posting, required (not marked preferred).
+export const TS_OR_NODE = /\b(?:typescript|nest\.?js)\b|(?<![-\w])node(?:\.?js)?\b/gi;
+
+// Stale posting: a launch, deadline or start date in an earlier year ->
+// "possibly an old repost". Only forward-looking words: "launched in 2019"
+// (company history) doesn't count, "launching in April 2025" does.
+export const STALE_DATE = new RegExp(
+  String.raw`\b(?:launch(?:es|ing)\b|launch date|(?:will|to|plan(?:ning)? to|expect(?:ing)? to|aim(?:ing)? to)\s+launch\b|deadline|apply by|applications?\s+(?:close|closes|are due|due)\b|` +
+    String.raw`closing date|start(?:ing)? date|start(?:s|ing)?\s+(?:in|on|from|by)\b|go[- ]live|kick[- ]?off)` +
+    String.raw`[^.\n]{0,40}?\b(?<year>20\d\d)\b`,
+  "gi",
+);

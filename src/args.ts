@@ -1,5 +1,22 @@
 // Command-line flags other than --refresh.
 
+// Reads `--check-boards [slug ...]`. Returns null when the flag is absent, the
+// slugs after it otherwise (up to the next `--` flag), or `fallback` when no
+// slug is given. Slugs are lower-cased and de-duplicated.
+export function parseCheckBoards(argv: string[], fallback: string[]): string[] | null {
+  const i = argv.indexOf("--check-boards");
+  if (i === -1) return null;
+  const slugs: string[] = [];
+  for (const arg of argv.slice(i + 1)) {
+    if (arg.startsWith("--")) break;
+    slugs.push(...arg.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+  }
+  for (const slug of slugs) {
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(slug)) throw new Error(`--check-boards: "${slug}" is not a board slug`);
+  }
+  return slugs.length > 0 ? [...new Set(slugs)] : [...new Set(fallback)];
+}
+
 // Reads `--max-age <days>` (or `--max-age=<days>`). Returns `fallback` when the
 // flag is absent and throws with a readable message on a bad value.
 export function parseMaxAge(argv: string[], fallback: number): number {

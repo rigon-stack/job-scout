@@ -10,6 +10,26 @@ export function mdCell(value: string): string {
   return value.replace(/\|/g, "\\|").replace(/\s*[\r\n]+\s*/g, " ").trim();
 }
 
+// Evidence text can be long (Himalayas lists ~50 countries), so it's cut.
+export function shorten(value: string, max = 120): string {
+  const v = value.replace(/\s+/g, " ").trim();
+  return v.length > max ? `${v.slice(0, max - 1).trimEnd()}…` : v;
+}
+
+// Every reason and note for one job: the location verdict's reason, then each
+// review flag ("stretch: asks 2 years", "requires German", ...).
+export function reasonsText(job: ClassifiedJob): string {
+  const e = job.eligibility;
+  const parts = [`${e.reason}${e.detail ? ` (${shorten(e.detail)})` : ""}`];
+  for (const f of job.flags) parts.push(`**${f.reason}**${f.detail ? ` ("${shorten(f.detail, 80)}")` : ""}`);
+  return parts.join("; ");
+}
+
+export function levelText(job: ClassifiedJob): string {
+  const l = job.level;
+  return l.detail ? `${l.level} (${l.reason}: "${shorten(l.detail, 60)}")` : l.level;
+}
+
 export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date): string {
   const eligible = jobs.filter((j) => j.eligibility.verdict === "Eligible").length;
   const header = [
@@ -17,13 +37,21 @@ export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date): string {
     "",
     `${jobs.length} jobs: ${eligible} Eligible, ${jobs.length - eligible} Check. Eligible first.`,
     "",
-    "| # | Company | Role | Source | Verdict and reason | Posted | Link |",
-    "|---|---|---|---|---|---|---|",
+    "| # | Company | Role | Source | Verdict | Reasons and notes | Level | Posted | Link |",
+    "|---|---|---|---|---|---|---|---|---|",
   ];
   const rows = jobs.map((j, i) => {
-    const e = j.eligibility;
-    const verdict = `**${e.verdict}**: ${e.reason}${e.detail ? ` (${e.detail})` : ""}`;
-    const cells = [String(i + 1), j.company, j.title, j.source, verdict, postedText(j.postedAt, now), j.url];
+    const cells = [
+      String(i + 1),
+      j.company,
+      j.title,
+      j.source,
+      `**${j.eligibility.verdict}**`,
+      reasonsText(j),
+      levelText(j),
+      postedText(j.postedAt, now),
+      j.url,
+    ];
     return `| ${cells.map(mdCell).join(" | ")} |`;
   });
   return [...header, ...rows, ""].join("\n");

@@ -35,6 +35,8 @@ const SHEET_SOURCE: Record<SourceName, string> = {
   "Remote OK": "Other",
   Himalayas: "Himalayas",
   Arbeitnow: "Other",
+  Jobicy: "Other",
+  "Working Nomads": "Other",
 };
 
 // Tracker date format: "10 Oct 2026".
@@ -58,6 +60,7 @@ export function buildNotes(job: ClassifiedJob, now: Date): string {
   return [
     `${e.verdict}: ${e.reason}${e.detail ? ` ("${e.detail}")` : ""}`,
     `Level: ${level}`,
+    ...(job.flags.length > 0 ? [`Check: ${job.flags.map((f) => f.reason).join("; ")}`] : []),
     `Stack: ${stack}`,
     postedText(job.postedAt, now),
     `via ${job.source}`,

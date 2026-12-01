@@ -415,9 +415,12 @@ describe("round 5: platform engineer", () => {
   });
 });
 
-describe("level filter (the years asked decide: keep about 1 year or less, drop 2+)", () => {
+// How the years are READ (ranges, months, preferred, company years). These run
+// with a threshold of 2 passed in, so "2 years" cases keep testing the edges;
+// the config default (3) is tested in the next describe.
+describe("level filter: reading the years (threshold 2 passed in)", () => {
   const drop = (title: string, description = "", sourceSeniority: string[] = []) =>
-    levelDropReason({ title, description, sourceSeniority });
+    levelDropReason({ title, description, sourceSeniority }, 2);
 
   test("junior titles are kept", () => {
     for (const t of ["Junior Backend Engineer (Europe)", "Jr. Developer", "Entry-level Software Engineer", "Graduate Developer", "New Grad Software Engineer", "Associate Software Engineer"]) {
@@ -431,7 +434,7 @@ describe("level filter (the years asked decide: keep about 1 year or less, drop 
   });
   test("drop titles win over keep titles", () => {
     assert.equal(drop("Senior Associate Engineer"), "title says Senior");
-    for (const t of ["Sr Engineer", "Team Lead", "Staff Engineer", "Principal Engineer", "Head of Engineering", "Engineering Manager", "Founding Engineer"]) {
+    for (const t of ["Sr Engineer", "Team Lead", "Staff Engineer", "Principal Engineer", "Head of Engineering", "Engineering Manager"]) {
       assert.notEqual(drop(t), null, t);
     }
   });
@@ -441,16 +444,16 @@ describe("level filter (the years asked decide: keep about 1 year or less, drop 
     assert.equal(drop("Developer", "5+ yrs experience; 1 year of experience with Go"), "asks for 2+ years");
     assert.equal(drop("Developer", "2-4 years of experience"), "asks for 2+ years");
   });
-  test("no level and no years is dropped", () => {
-    assert.equal(drop("Product Engineer", "TypeScript and React"), "no level or years stated");
+  test("no level and no years is kept (flagged, see levelFlag)", () => {
+    assert.equal(drop("Product Engineer", "TypeScript and React"), null);
   });
   test("only required years count; preferred years are ignored", () => {
     assert.equal(drop("Software Engineer", "1+ years TypeScript; 3+ years Node preferred"), null);
-    assert.equal(drop("Software Engineer", "2+ years nice to have"), "no level or years stated");
+    assert.equal(drop("Software Engineer", "2+ years nice to have"), null);
     assert.equal(drop("Software Engineer", "2+ years required"), "asks for 2+ years");
   });
-  test("only preferred years above 1: the no-years rule applies", () => {
-    assert.equal(drop("Software Engineer", "3+ years preferred"), "no level or years stated");
+  test("only preferred years above 1 are kept (never a drop)", () => {
+    assert.equal(drop("Software Engineer", "3+ years preferred"), null);
     assert.equal(drop("Junior Developer", "2+ years nice to have"), null);
     assert.equal(drop("Frontend Engineer", "Ideally 3+ years of experience with React", ["Entry-level"]), null);
   });
@@ -466,11 +469,11 @@ describe("level filter (the years asked decide: keep about 1 year or less, drop 
   });
   test("a cap is not a minimum, and a range is never read from its second number", () => {
     const d = "This is an entry or junior-level position for new graduates and/or those candidates with less than five (5) years of experience in an applicable industry.";
-    assert.equal(drop("Surveyor I", d), "no level or years stated");
+    assert.equal(drop("Surveyor I", d), null);
     assert.equal(drop("Junior Developer", "up to 3 years of experience"), null);
     assert.equal(drop("Junior Developer", "Promotion review within 1-3 years"), null);
     assert.equal(drop("Junior Developer", "a degree in engineering (minimum two (2) years program)"), null, "a study length is not experience");
-    assert.equal(drop("Developer", "ideally with at least one or two years of your studies remaining"), "no level or years stated");
+    assert.equal(drop("Developer", "ideally with at least one or two years of your studies remaining"), null);
   });
   test("time phrases are not years asked", () => {
     for (const d of ["Founded 5 years ago", "We grew 3x over the past 3 years", "Our product is 4 years old", "Promotion review within 2 years", "A 3-year contract", "Part of the team for a commitment of at least 1 year", "A contract of 2 years"]) {
@@ -492,7 +495,7 @@ describe("level filter (the years asked decide: keep about 1 year or less, drop 
     assert.equal(drop("Developer", "one (1) year of experience"), null);
   });
   test("a preferred word in a bracket right after the years makes them preferred", () => {
-    assert.equal(drop("Software Engineer", "2+ years experience (preferred)"), "no level or years stated");
+    assert.equal(drop("Software Engineer", "2+ years experience (preferred)"), null);
     assert.equal(drop("Software Engineer", "1+ years TypeScript. 3+ years Node.js (preferred)"), null);
     assert.equal(drop("Software Engineer", "3+ years of experience (Python preferred), with Go"), "asks for 2+ years", "the word is about a detail in the bracket");
     assert.equal(drop("Software Engineer", "3+ years of experience, (preferred) in fintech"), "asks for 2+ years", "comma rule");
@@ -551,15 +554,15 @@ describe("level filter (the years asked decide: keep about 1 year or less, drop 
   test("a Mid-level or Intermediate title alone is not a drop; the years decide", () => {
     assert.equal(drop("Mid-level Developer", "1+ years of experience"), null);
     assert.equal(drop("Mid-level Developer", "2+ years of experience"), "asks for 2+ years");
-    assert.equal(drop("Mid-level Developer"), "no level or years stated");
+    assert.equal(drop("Mid-level Developer"), null);
     assert.equal(drop("Intermediate Developer", "1+ years of experience"), null);
     assert.equal(drop("Intermediate Developer", "2+ years of experience"), "asks for 2+ years");
-    assert.equal(drop("Intermediate Developer"), "no level or years stated");
+    assert.equal(drop("Intermediate Developer"), null);
   });
   test("a Mid-level source label alone is not a drop; the years decide", () => {
     assert.equal(drop("Full Stack Developer", "1+ years of hands-on experience", ["Mid-level"]), null);
     assert.equal(drop("Full Stack Developer", "2+ years of hands-on experience", ["Mid-level"]), "asks for 2+ years");
-    assert.equal(drop("Full Stack Developer", "", ["Mid-level"]), "no level or years stated");
+    assert.equal(drop("Full Stack Developer", "", ["Mid-level"]), null);
   });
   test("a Senior source label is dropped", () => {
     assert.equal(drop("Junior Developer", "", ["Senior"]), "source says Senior");

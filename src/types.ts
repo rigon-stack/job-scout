@@ -5,7 +5,9 @@ export type SourceName =
   | "Arbeitnow"
   | "Greenhouse"
   | "Lever"
-  | "Ashby";
+  | "Ashby"
+  | "Jobicy"
+  | "Working Nomads";
 
 // What the API itself says about remote/office, when it says anything.
 export type Workplace = "remote" | "hybrid" | "onsite" | "unknown";
@@ -43,6 +45,8 @@ export type EmploymentKind = "Full-time" | "Contract" | "Part-time" | "Internshi
 // summary) and a `detail` with the evidence it found (used in Notes).
 export type Eligibility = { verdict: Verdict; reason: string; detail: string; workSetup: WorkSetup };
 export type LevelResult = { level: Level; reason: string; detail: string };
+// A reason to look at a kept posting before applying, with the evidence.
+export type Flag = { reason: string; detail: string };
 export type StackMatch = { core: string[]; bonus: string[] };
 // "keep": title is in my lane. "check": not in my lane list, but the stack
 // matches, so keep it as Check. "drop": excluded or not in my lane.
@@ -53,4 +57,7 @@ export type ClassifiedJob = Job & {
   level: LevelResult;
   stack: StackMatch;
   employment: EmploymentKind;
+  // Things to check before applying ("stretch: asks 2 years", "requires
+  // German", "Python-heavy", ...). Any flag makes the verdict "Check".
+  flags: Flag[];
 };
