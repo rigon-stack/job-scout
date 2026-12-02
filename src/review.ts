@@ -3,6 +3,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { postedText } from "./csv.ts";
 import { formatDate } from "./text.ts";
+import { seenVerdict, type SeenJob } from "./seen.ts";
 import type { ClassifiedJob } from "./types.ts";
 
 // A "|" inside a cell would end the cell, and a newline would end the row.
@@ -30,37 +31,56 @@ export function levelText(job: ClassifiedJob): string {
   return l.detail ? `${l.level} (${l.reason}: "${shorten(l.detail, 60)}")` : l.level;
 }
 
-export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date): string {
+function jobRow(j: ClassifiedJob, n: number, verdict: string, now: Date): string {
+  const cells = [
+    String(n),
+    j.company,
+    j.title,
+    j.source,
+    `**${verdict}**`,
+    reasonsText(j),
+    levelText(j),
+    postedText(j.postedAt, now),
+    j.url,
+  ];
+  return `| ${cells.map(mdCell).join(" | ")} |`;
+}
+
+const TABLE_HEAD = [
+  "| # | Company | Role | Source | Verdict | Reasons and notes | Level | Posted | Link |",
+  "|---|---|---|---|---|---|---|---|---|",
+];
+
+// `seen` jobs (already in data/seen.csv) go in their own section at the end.
+export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date, seen: SeenJob[] = []): string {
   const eligible = jobs.filter((j) => j.eligibility.verdict === "Eligible").length;
   const header = [
     `# Job review ${formatDate(now)}`,
     "",
     `${jobs.length} jobs: ${eligible} Eligible, ${jobs.length - eligible} Check. Eligible first.`,
     "",
-    "| # | Company | Role | Source | Verdict | Reasons and notes | Level | Posted | Link |",
-    "|---|---|---|---|---|---|---|---|---|",
+    ...TABLE_HEAD,
   ];
-  const rows = jobs.map((j, i) => {
-    const cells = [
-      String(i + 1),
-      j.company,
-      j.title,
-      j.source,
-      `**${j.eligibility.verdict}**`,
-      reasonsText(j),
-      levelText(j),
-      postedText(j.postedAt, now),
-      j.url,
-    ];
-    return `| ${cells.map(mdCell).join(" | ")} |`;
-  });
-  return [...header, ...rows, ""].join("\n");
+  const rows = jobs.map((j, i) => jobRow(j, i + 1, j.eligibility.verdict, now));
+  const seenSection =
+    seen.length === 0
+      ? []
+      : [
+          "",
+          "## Already seen",
+          "",
+          `${seen.length} jobs already in data/seen.csv.`,
+          "",
+          ...TABLE_HEAD,
+          ...seen.map((s, i) => jobRow(s.job, i + 1, seenVerdict(s.entry), now)),
+        ];
+  return [...header, ...rows, ...seenSection, ""].join("\n");
 }
 
-export async function writeReview(jobs: ClassifiedJob[], now: Date): Promise<string> {
+export async function writeReview(jobs: ClassifiedJob[], now: Date, seen: SeenJob[] = []): Promise<string> {
   const dir = new URL("../output/", import.meta.url);
   await mkdir(dir, { recursive: true });
   const name = `review-${formatDate(now)}.md`;
-  await writeFile(new URL(name, dir), toReviewMarkdown(jobs, now));
+  await writeFile(new URL(name, dir), toReviewMarkdown(jobs, now, seen));
   return `output/${name}`;
 }

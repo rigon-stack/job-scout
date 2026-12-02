@@ -8,6 +8,7 @@ import { config } from "./config.ts";
 import { writeCsv } from "./csv.ts";
 import { writeReview } from "./review.ts";
 import { runPipeline, type StepReport } from "./pipeline.ts";
+import { loadSeen, splitSeen } from "./seen.ts";
 import { fetchArbeitnow } from "./sources/arbeitnow.ts";
 import { fetchAshby } from "./sources/ashby.ts";
 import { fetchGreenhouse } from "./sources/greenhouse.ts";
@@ -79,10 +80,16 @@ if (flagCounts.size > 0) {
   }
 }
 
-const eligible = kept.filter((j) => j.eligibility.verdict === "Eligible").length;
-console.log(`\nKept ${kept.length} jobs (${eligible} Eligible, ${kept.length - eligible} Check)`);
-console.log(`  wrote ${await writeCsv(kept, now)}`);
-console.log(`  wrote ${await writeReview(kept, now)}`);
+// Jobs already in data/seen.csv leave the main list (and the CSV) and get
+// their own section at the end of the review file. No file: nothing changes.
+const seenEntries = await loadSeen();
+const { fresh, seen } = splitSeen(kept, seenEntries);
+
+const eligible = fresh.filter((j) => j.eligibility.verdict === "Eligible").length;
+console.log(`\nKept ${fresh.length} jobs (${eligible} Eligible, ${fresh.length - eligible} Check)`);
+if (seenEntries) console.log(`Already seen: ${seen.length} (data/seen.csv has ${seenEntries.length} rows)`);
+console.log(`  wrote ${await writeCsv(fresh, now)}`);
+console.log(`  wrote ${await writeReview(fresh, now, seen)}`);
 
 function printStep(r: StepReport) {
   console.log(`  ${r.step.padEnd(20)} ${String(r.before).padStart(4)} in, ${String(r.dropped).padStart(4)} dropped`);
