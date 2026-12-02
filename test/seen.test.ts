@@ -1,12 +1,14 @@
-// data/seen.csv: link match, normalized company + role match, no file.
+// Already seen = appeared in an earlier output/review-*.md: link match,
+// normalized company + role match, no earlier reviews.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, describe, test } from "node:test";
 import { classify } from "../src/classify.ts";
 import { toReviewMarkdown } from "../src/review.ts";
-import { loadSeen, normaliseName, parseSeen, splitSeen } from "../src/seen.ts";
+import { loadEarlierReviews, normaliseName, parseReview, skipSeen } from "../src/seen.ts";
 import type { ClassifiedJob, Job } from "../src/types.ts";
 
 const NOW = new Date("2026-12-02T12:00:00Z");
@@ -35,60 +37,75 @@ function job(overrides: Partial<Job>): ClassifiedJob {
 const tmp = await mkdtemp(join(tmpdir(), "job-scout-seen-"));
 after(() => rm(tmp, { recursive: true, force: true }));
 
-describe("seen list", () => {
-  test("link match (ignoring www, tracking params, trailing slash)", () => {
-    const entries = parseSeen(
-      "company,role,link,status,date\nSomething Else,Other Role,https://www.example.com/jobs/1/?utm_source=x,Applied,2026-11-20\n",
-    );
-    const { fresh, seen } = splitSeen([job({}), job({ url: "https://example.com/jobs/2", title: "Backend Engineer" })], entries);
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0].job.url, "https://example.com/jobs/1");
-    assert.deepEqual(fresh.map((j) => j.url), ["https://example.com/jobs/2"]);
+async function outputDir(name: string, files: Record<string, string>): Promise<URL> {
+  const dir = join(tmp, name);
+  await mkdir(dir, { recursive: true });
+  for (const [f, text] of Object.entries(files)) await writeFile(join(dir, f), text);
+  return pathToFileURL(`${dir}/`);
+}
 
-    const md = toReviewMarkdown(fresh, NOW, seen);
-    const [main, seenPart] = md.split("## Already seen");
-    assert.ok(seenPart, "has an Already seen section");
-    assert.match(seenPart, /\*\*Seen \(Applied 2026-11-20\)\*\*/);
-    assert.match(seenPart, /example\.com\/jobs\/1/);
-    assert.doesNotMatch(main, /example\.com\/jobs\/1 /);
-    assert.match(main, /^1 jobs:/m);
-  });
+// An earlier review in the old layout ("Verdict and reason").
+const OLD_REVIEW = [
+  "# Job review 2026-11-20",
+  "",
+  "| # | Company | Role | Source | Verdict and reason | Posted | Link |",
+  "|---|---|---|---|---|---|---|",
+  "| 1 | Other Co | Some Role | Remotive | **Eligible**: worldwide | posted today | https://www.example.com/jobs/1/?utm_source=x |",
+  "| 2 | ACME, Inc. | Frontend Engineer (m/f/d) \\| Remote | Himalayas | **Check** | posted today | https://himalayas.app/x |",
+  "",
+].join("\n");
 
-  test("normalized company + role match (case, punctuation, remote, (m/f/d))", () => {
-    assert.equal(normaliseName("  Frontend Engineer (m/f/d) - Remote "), "frontend engineer");
-    assert.equal(normaliseName("ACME, Inc."), "acme");
-    const entries = parseSeen(
-      'company,role,link,status,date\n"ACME, Inc.","Frontend Engineer (m/f/d) - Remote",,Rejected,2026-10-05\n',
-    );
-    const { fresh, seen } = splitSeen(
-      [job({ company: "Acme", title: "Frontend Engineer", url: "https://boards.acme.com/42" })],
+describe("already seen in earlier reviews", () => {
+  test("link match (ignoring www, tracking params, trailing slash)", async () => {
+    const dir = await outputDir("link", { "review-2026-11-20.md": OLD_REVIEW });
+    const entries = await loadEarlierReviews("2026-12-02", dir);
+    const { fresh, skipped } = skipSeen(
+      [job({ company: "Zed", title: "Backend Engineer" }), job({ company: "Zed", title: "Data Engineer", url: "https://example.com/jobs/2" })],
       entries,
     );
-    assert.equal(fresh.length, 0);
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0].entry.status, "Rejected");
-    assert.match(toReviewMarkdown(fresh, NOW, seen), /\*\*Seen \(Rejected 2026-10-05\)\*\*/);
+    assert.equal(skipped, 1);
+    assert.deepEqual(fresh.map((j) => j.url), ["https://example.com/jobs/2"]);
 
-    // A different role at the same company is not seen.
-    assert.equal(splitSeen([job({ title: "Backend Engineer", url: "https://x.com/9" })], entries).seen.length, 0);
+    const md = toReviewMarkdown(fresh, NOW, { skippedSeen: skipped, dropped: 7 });
+    assert.match(md, /^1 new, 1 skipped as seen, 7 dropped by filters\.$/m);
+    assert.doesNotMatch(md, /example\.com\/jobs\/1 /);
+    assert.doesNotMatch(md, /Already seen/);
   });
 
-  test("no file: nothing changes", async () => {
-    const entries = await loadSeen(join(tmp, "missing.csv"));
-    assert.equal(entries, null);
+  test("normalized company + role match (case, punctuation, remote, (m/f/d), escaped |)", async () => {
+    assert.equal(normaliseName("  Frontend Engineer (m/f/d) | Remote "), "frontend engineer");
+    assert.equal(normaliseName("ACME, Inc."), "acme");
+    const entries = parseReview(OLD_REVIEW);
+    assert.equal(entries[1].role, "Frontend Engineer (m/f/d) | Remote");
+    const { fresh, skipped } = skipSeen(
+      [
+        job({ company: "Acme", title: "Frontend Engineer", url: "https://boards.acme.com/42" }),
+        job({ company: "Acme", title: "Backend Engineer", url: "https://boards.acme.com/43" }),
+      ],
+      entries,
+    );
+    assert.equal(skipped, 1);
+    assert.deepEqual(fresh.map((j) => j.title), ["Backend Engineer"]);
+  });
+
+  test("no earlier reviews: everything is new", async () => {
+    // No output dir at all.
+    assert.deepEqual(await loadEarlierReviews("2026-12-02", pathToFileURL(join(tmp, "missing/"))), []);
+    // Only today's file (the one being rewritten) and a later one: not earlier.
+    const dir = await outputDir("today", { "review-2026-12-02.md": OLD_REVIEW, "jobs-2026-11-20.csv": "x" });
+    const entries = await loadEarlierReviews("2026-12-02", dir);
+    assert.deepEqual(entries, []);
     const jobs = [job({})];
-    const { fresh, seen } = splitSeen(jobs, entries);
+    const { fresh, skipped } = skipSeen(jobs, entries);
     assert.deepEqual(fresh, jobs);
-    assert.equal(seen.length, 0);
-    assert.equal(toReviewMarkdown(fresh, NOW, seen), toReviewMarkdown(jobs, NOW));
-    assert.doesNotMatch(toReviewMarkdown(fresh, NOW, seen), /Already seen/);
+    assert.equal(skipped, 0);
   });
 
-  test("loads an existing file", async () => {
-    const path = join(tmp, "seen.csv");
-    await writeFile(path, "﻿company,role,link,status,date\r\nAcme,Frontend Engineer,,Applied,2026-11-01\r\n");
-    assert.deepEqual(await loadSeen(path), [
-      { company: "Acme", role: "Frontend Engineer", link: "", status: "Applied", date: "2026-11-01" },
-    ]);
+  test("reads the current layout too", () => {
+    const md = toReviewMarkdown([job({ company: "Pipe | Co", title: "Dev" })], NOW, { skippedSeen: 0, dropped: 0 });
+    assert.deepEqual(
+      parseReview(md).map((e) => [e.company, e.role, e.link]),
+      [["Pipe | Co", "Dev", "https://example.com/jobs/1"]],
+    );
   });
 });

@@ -8,7 +8,8 @@ import { config } from "./config.ts";
 import { writeCsv } from "./csv.ts";
 import { writeReview } from "./review.ts";
 import { runPipeline, type StepReport } from "./pipeline.ts";
-import { loadSeen, splitSeen } from "./seen.ts";
+import { loadEarlierReviews, skipSeen } from "./seen.ts";
+import { formatDate } from "./text.ts";
 import { fetchArbeitnow } from "./sources/arbeitnow.ts";
 import { fetchAshby } from "./sources/ashby.ts";
 import { fetchGreenhouse } from "./sources/greenhouse.ts";
@@ -80,16 +81,16 @@ if (flagCounts.size > 0) {
   }
 }
 
-// Jobs already in data/seen.csv leave the main list (and the CSV) and get
-// their own section at the end of the review file. No file: nothing changes.
-const seenEntries = await loadSeen();
-const { fresh, seen } = splitSeen(kept, seenEntries);
+// Jobs that appeared in an earlier review file are skipped completely
+// (not in the CSV or the review). No earlier reviews: everything is new.
+const { fresh, skipped } = skipSeen(kept, await loadEarlierReviews(formatDate(now)));
+const dropped = allJobs.length - kept.length;
 
 const eligible = fresh.filter((j) => j.eligibility.verdict === "Eligible").length;
-console.log(`\nKept ${fresh.length} jobs (${eligible} Eligible, ${fresh.length - eligible} Check)`);
-if (seenEntries) console.log(`Already seen: ${seen.length} (data/seen.csv has ${seenEntries.length} rows)`);
+console.log(`\nKept ${fresh.length} new jobs (${eligible} Eligible, ${fresh.length - eligible} Check)`);
+console.log(`  ${fresh.length} new, ${skipped} skipped as seen, ${dropped} dropped by filters`);
 console.log(`  wrote ${await writeCsv(fresh, now)}`);
-console.log(`  wrote ${await writeReview(fresh, now, seen)}`);
+console.log(`  wrote ${await writeReview(fresh, now, { skippedSeen: skipped, dropped })}`);
 
 function printStep(r: StepReport) {
   console.log(`  ${r.step.padEnd(20)} ${String(r.before).padStart(4)} in, ${String(r.dropped).padStart(4)} dropped`);

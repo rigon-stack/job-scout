@@ -4,4 +4,3 @@ output/
 .env
 .env.*
 .DS_Store
-data/seen.csv

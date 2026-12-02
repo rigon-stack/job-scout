@@ -1,66 +1,62 @@
-// data/seen.csv: postings I've already looked at or applied to (my
-// application history, not in git). Columns: company, role, link, status, date.
-// A kept job counts as seen if its link matches, or if company + role match
-// after normalizing. Seen jobs leave the main list and get their own section
-// in the review file. No file -> nothing changes.
-import { readFile } from "node:fs/promises";
+// A kept job counts as already seen if it appeared in an earlier
+// output/review-YYYY-MM-DD.md: same link, or same company + role after
+// normalizing. Seen jobs are skipped completely; the review file lists only
+// new ones. No earlier review files -> everything is new.
+import { readdir, readFile } from "node:fs/promises";
 import { normaliseUrl } from "./pipeline.ts";
 import type { ClassifiedJob } from "./types.ts";
 
-export type SeenEntry = { company: string; role: string; link: string; status: string; date: string };
-export type SeenJob = { job: ClassifiedJob; entry: SeenEntry };
+export type SeenEntry = { company: string; role: string; link: string };
 
-export const SEEN_PATH = new URL("../data/seen.csv", import.meta.url);
+export const OUTPUT_DIR = new URL("../output/", import.meta.url);
 
-// Minimal RFC 4180 parser: quoted fields, "" escapes, commas/newlines in quotes.
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  const s = text.replace(/^﻿/, "");
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (quoted) {
-      if (c === '"' && s[i + 1] === '"') (field += '"'), i++;
-      else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") row.push(field), (field = "");
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && s[i + 1] === "\n") i++;
-      row.push(field), rows.push(row), (row = []), (field = "");
-    } else field += c;
+// Splits a markdown table row on "|" that mdCell didn't escape as "\|".
+function splitRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim());
+}
+
+// Reads every table in a review file. Columns are found by header name, so
+// older layouts ("Verdict and reason") work too.
+export function parseReview(text: string): SeenEntry[] {
+  const entries: SeenEntry[] = [];
+  let cols: { company: number; role: number; link: number } | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim().startsWith("|")) {
+      cols = null;
+      continue;
+    }
+    const cells = splitRow(line);
+    if (cells[0] === "#") {
+      const at = (name: string) => cells.findIndex((c) => c.toLowerCase() === name);
+      cols = { company: at("company"), role: at("role"), link: at("link") };
+      continue;
+    }
+    if (!cols || /^-+$/.test(cells[0])) continue;
+    const get = (i: number) => (i >= 0 ? (cells[i] ?? "") : "");
+    entries.push({ company: get(cols.company), role: get(cols.role), link: get(cols.link) });
   }
-  if (field !== "" || row.length > 0) row.push(field), rows.push(row);
-  return rows.filter((r) => r.some((v) => v.trim() !== ""));
+  return entries;
 }
 
-// The first row is the header; columns are found by name, so their order
-// doesn't matter.
-export function parseSeen(text: string): SeenEntry[] {
-  const [header, ...rows] = parseCsv(text);
-  if (!header) return [];
-  const col = (name: string) => header.findIndex((h) => h.trim().toLowerCase() === name);
-  const idx = { company: col("company"), role: col("role"), link: col("link"), status: col("status"), date: col("date") };
-  const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
-  return rows.map((r) => ({
-    company: get(r, idx.company),
-    role: get(r, idx.role),
-    link: get(r, idx.link),
-    status: get(r, idx.status),
-    date: get(r, idx.date),
-  }));
-}
-
-// null when the file doesn't exist.
-export async function loadSeen(path: URL | string = SEEN_PATH): Promise<SeenEntry[] | null> {
+// Postings from review files dated before `today` (YYYY-MM-DD). The file for
+// today is the one about to be written, so it doesn't count.
+export async function loadEarlierReviews(today: string, dir: URL = OUTPUT_DIR): Promise<SeenEntry[]> {
+  let names: string[];
   try {
-    return parseSeen(await readFile(path, "utf8"));
+    names = await readdir(dir);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
+  const earlier = names.filter((n) => /^review-\d{4}-\d{2}-\d{2}\.md$/.test(n) && n.slice(7, 17) < today).sort();
+  const entries: SeenEntry[] = [];
+  for (const n of earlier) entries.push(...parseReview(await readFile(new URL(n, dir), "utf8")));
+  return entries;
 }
 
 // Gender tags like "(m/f/d)", "(m/w/d)", "(f/m/x)", "(all genders)".
@@ -81,33 +77,14 @@ export function normaliseName(s: string): string {
 
 const companyRoleKey = (company: string, role: string) => `${normaliseName(company)}|${normaliseName(role)}`;
 
-export function findSeen(job: ClassifiedJob, entries: SeenEntry[]): SeenEntry | null {
-  const url = normaliseUrl(job.url);
-  const byLink = entries.find((e) => e.link !== "" && normaliseUrl(e.link) === url);
-  if (byLink) return byLink;
-  const key = companyRoleKey(job.company, job.title);
-  return (
-    entries.find((e) => normaliseName(e.company) !== "" && normaliseName(e.role) !== "" && companyRoleKey(e.company, e.role) === key) ??
-    null
+// Splits kept jobs into new ones and the number already seen.
+export function skipSeen(jobs: ClassifiedJob[], entries: SeenEntry[]): { fresh: ClassifiedJob[]; skipped: number } {
+  const links = new Set(entries.filter((e) => e.link !== "").map((e) => normaliseUrl(e.link)));
+  const names = new Set(
+    entries
+      .filter((e) => normaliseName(e.company) !== "" && normaliseName(e.role) !== "")
+      .map((e) => companyRoleKey(e.company, e.role)),
   );
-}
-
-// "Seen (Applied 2026-11-20)"
-export function seenVerdict(entry: SeenEntry): string {
-  const inner = [entry.status, entry.date].filter((v) => v !== "").join(" ");
-  return inner ? `Seen (${inner})` : "Seen";
-}
-
-// Splits kept jobs into new ones and already-seen ones. entries === null
-// (no file) keeps everything as new.
-export function splitSeen(jobs: ClassifiedJob[], entries: SeenEntry[] | null): { fresh: ClassifiedJob[]; seen: SeenJob[] } {
-  if (!entries) return { fresh: jobs, seen: [] };
-  const fresh: ClassifiedJob[] = [];
-  const seen: SeenJob[] = [];
-  for (const job of jobs) {
-    const entry = findSeen(job, entries);
-    if (entry) seen.push({ job, entry });
-    else fresh.push(job);
-  }
-  return { fresh, seen };
+  const fresh = jobs.filter((j) => !links.has(normaliseUrl(j.url)) && !names.has(companyRoleKey(j.company, j.title)));
+  return { fresh, skipped: jobs.length - fresh.length };
 }
