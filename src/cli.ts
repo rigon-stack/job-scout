@@ -2,10 +2,13 @@
 //              npm start -- --refresh   (ignores the cache)
 //              npm start -- --max-age 14 (job-site postings up to 14 days old; boards keep 90)
 //              npm start -- --check-boards [slug ...] (which company board slugs return jobs)
+//              npm start -- --skip-open-check (don't request each kept posting's URL)
 import { parseCheckBoards, parseMaxAge } from "./args.ts";
 import { checkBoards, formatBoardReport } from "./boards.ts";
 import { config } from "./config.ts";
 import { writeCsv } from "./csv.ts";
+import { writeDropped } from "./dropped.ts";
+import { checkAllOpen } from "./openCheck.ts";
 import { writeReview } from "./review.ts";
 import { runPipeline, type StepReport } from "./pipeline.ts";
 import { loadEarlierReviews, skipSeen } from "./seen.ts";
@@ -19,9 +22,10 @@ import { fetchLever } from "./sources/lever.ts";
 import { fetchRemoteOk } from "./sources/remoteok.ts";
 import { fetchRemotive } from "./sources/remotive.ts";
 import { fetchWorkingNomads } from "./sources/workingnomads.ts";
-import type { Job } from "./types.ts";
+import type { ClassifiedJob, Job } from "./types.ts";
 
 const refresh = process.argv.includes("--refresh");
+const skipOpenCheck = process.argv.includes("--skip-open-check");
 const { greenhouse, lever, ashby } = config.companies;
 let maxAgeDays: number;
 let boardSlugs: string[] | null;
@@ -69,7 +73,7 @@ for (const { label, run } of fetches) {
 }
 console.log(`  ${"Total".padEnd(30)} ${String(allJobs.length).padStart(4)}\n`);
 
-const { kept, reports, flagCounts } = runPipeline(allJobs, now, { ...config, maxAgeDays });
+const { kept, reports, flagCounts, dropped: dropRecords } = runPipeline(allJobs, now, { ...config, maxAgeDays });
 
 console.log("Filter steps:");
 for (const r of reports) printStep(r);
@@ -83,14 +87,26 @@ if (flagCounts.size > 0) {
 
 // Jobs that appeared in an earlier review file are skipped completely
 // (not in the CSV or the review). No earlier reviews: everything is new.
-const { fresh, skipped } = skipSeen(kept, await loadEarlierReviews(formatDate(now)));
-const dropped = allJobs.length - kept.length;
+const { fresh: newJobs, skipped, seen } = skipSeen(kept, await loadEarlierReviews(formatDate(now)));
+const dropped = dropRecords.length;
+
+// Still-open check of the new postings. Closed ones are kept and listed.
+let fresh: ClassifiedJob[] = newJobs;
+if (skipOpenCheck) {
+  fresh = newJobs.map((j) => ({ ...j, open: { status: "not checked" as const, detail: "--skip-open-check" } }));
+} else {
+  console.log(`\nChecking whether ${newJobs.length} new postings are still open...`);
+  fresh = await checkAllOpen(newJobs);
+  const by = (s: string) => fresh.filter((j) => j.open?.status === s).length;
+  console.log(`  ${by("open")} open, ${by("closed")} closed, ${by("unknown")} unknown`);
+}
 
 const eligible = fresh.filter((j) => j.eligibility.verdict === "Eligible").length;
 console.log(`\nKept ${fresh.length} new jobs (${eligible} Eligible, ${fresh.length - eligible} Check)`);
-console.log(`  ${fresh.length} new, ${skipped} skipped as seen, ${dropped} dropped by filters`);
+console.log(`  ${allJobs.length} fetched = ${fresh.length} new + ${dropped} dropped by filters + ${skipped} skipped as seen`);
 console.log(`  wrote ${await writeCsv(fresh, now)}`);
 console.log(`  wrote ${await writeReview(fresh, now, { skippedSeen: skipped, dropped })}`);
+console.log(`  wrote ${await writeDropped({ fetched: allJobs.length, kept: fresh.length, seen, dropped: dropRecords }, now)}`);
 
 function printStep(r: StepReport) {
   console.log(`  ${r.step.padEnd(20)} ${String(r.before).padStart(4)} in, ${String(r.dropped).padStart(4)} dropped`);

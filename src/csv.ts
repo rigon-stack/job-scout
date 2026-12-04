@@ -3,7 +3,7 @@ import { daysAgo, formatDate } from "./text.ts";
 import type { ClassifiedJob, SourceName } from "./types.ts";
 
 // Same columns, same order as the "Applications" tab of the Google Sheet
-// (column Q, Furthest stage, stays empty for new rows).
+// (column Q, Furthest stage, stays empty for new rows), plus "Open" at the end.
 export const TRACKER_COLUMNS = [
   "Company",
   "Tier",
@@ -21,6 +21,9 @@ export const TRACKER_COLUMNS = [
   "Contact",
   "Salary range",
   "Notes",
+  // Not a tracker column: the still-open check (open / closed / unknown /
+  // not checked). Last, so the tracker columns above keep their positions.
+  "Open",
 ] as const;
 
 // The sheet's "Source" dropdown only allows its own list (LinkedIn, Company
@@ -51,6 +54,13 @@ export function postedText(postedAt: Date | null, now: Date): string {
   if (postedAt === null || days === null) return "no posted date";
   const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
   return `posted ${ago} (${formatDate(postedAt)})`;
+}
+
+// "open", "closed (HTTP 404)", "unknown (timeout after 10 s)", "not checked".
+export function openText(job: Pick<ClassifiedJob, "open">): string {
+  const o = job.open;
+  if (!o) return "not checked";
+  return o.status === "open" || o.status === "not checked" ? o.status : `${o.status} (${o.detail})`;
 }
 
 export function buildNotes(job: ClassifiedJob, now: Date): string {
@@ -86,6 +96,7 @@ export function toTrackerRow(job: ClassifiedJob, now: Date): string[] {
     Contact: "",
     "Salary range": job.salary ?? "",
     Notes: buildNotes(job, now),
+    Open: openText(job),
   };
   return TRACKER_COLUMNS.map((c) => safeCell(row[c]));
 }

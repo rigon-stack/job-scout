@@ -88,11 +88,17 @@ describe("age rule", () => {
     assert.equal(reports[1]?.reasons.get("older than 90 days (Ashby)"), 1);
   });
 
-  test("talent pools are dropped as not a real opening", () => {
-    const pool = job({ ...sixtyDays, postedAt: now, title: "Junior Product Engineer - Future Position" });
-    const { kept, reports } = runPipeline([pool], now, age);
-    assert.equal(kept.length, 0);
-    assert.equal(reports[2]?.reasons.get('says "future position"'), 1);
+  test("'future position' in the title alone is kept as Check, in the description it is dropped", () => {
+    const inTitle = job({ ...sixtyDays, postedAt: now, title: "Junior Product Engineer - Future Position" });
+    const r1 = runPipeline([inTitle], now, age);
+    assert.equal(r1.kept.length, 1);
+    assert.equal(r1.kept[0]?.eligibility.verdict, "Check");
+    assert.ok(r1.kept[0]?.flags.some((f) => f.reason === "possibly not a current opening, read in full"));
+    const inDescription = job({ ...sixtyDays, postedAt: now, description: "TypeScript and React. This is a future position." });
+    const r2 = runPipeline([inDescription], now, age);
+    assert.equal(r2.kept.length, 0);
+    assert.equal(r2.reports[2]?.reasons.get('says "future position"'), 1);
+    assert.equal(r2.dropped[0]?.detail, 'description: "future position"');
   });
 
   test("job-site postings keep the 30-day limit", () => {

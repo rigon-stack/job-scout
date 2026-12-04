@@ -34,7 +34,7 @@ import {
   MONTHS_FOLLOWED_BY,
   NOT_AN_OPENING,
   NUMBER_WORDS,
-  NOT_AN_OPENING_TITLE,
+  NOT_AN_OPENING_TITLE_FLAGS,
   ON_SITE,
   OPEN_LOCATIONS,
   PAY_STATED,
@@ -48,6 +48,9 @@ import {
   SAYS_REQUIRED,
   ROLE_EXCLUDE,
   ROLE_INCLUDE,
+  ROLE_JUNIOR_ML,
+  ROLE_OUTSIDE_LANE,
+  ROLE_OUTSIDE_LANE_NOTE,
   SAYS_REMOTE,
   SENIOR_FROM_YEARS,
   SENIOR_TITLE,
@@ -58,12 +61,14 @@ import {
   STACK_FALLBACK_MIN_CORE,
   STALE_DATE,
   TS_OR_NODE,
+  UNCLEAR_LEVEL_TITLE,
   WHERE_COMPANY_HAS_PRESENCE,
   YEARS_OF_EXPERIENCE,
 } from "./rules.ts";
 import { config } from "./config.ts";
 import type {
   ClassifiedJob,
+  Drop,
   Eligibility,
   EmploymentKind,
   Flag,
@@ -253,21 +258,41 @@ export function levelDropReason(
   job: Pick<Job, "title" | "description" | "sourceSeniority">,
   dropFromYears = config.levelDropFromYears,
 ): string | null {
+  return levelDrop(job, dropFromYears)?.reason ?? null;
+}
+
+// Same as levelDropReason, plus the exact evidence for the dropped file:
+// "title: Senior", "required years: 5 (\"5+ years of experience\")".
+// The ONLY title-alone drop is LEVEL_DROP_TITLE (whole words, any case).
+export function levelDrop(
+  job: Pick<Job, "title" | "description" | "sourceSeniority">,
+  dropFromYears = config.levelDropFromYears,
+): Drop | null {
   const dropTitle = job.title.match(LEVEL_DROP_TITLE);
-  if (dropTitle) return `title says ${dropTitle[0]}`;
+  if (dropTitle) return { reason: `title says ${dropTitle[0]}`, detail: `title: ${dropTitle[0]}` };
 
   // Internships skip the years rule below.
-  if (internshipSignal(job)) return internshipDropReason(job.description);
+  if (internshipSignal(job)) {
+    const reason = internshipDropReason(job.description);
+    if (!reason) return null;
+    const hit =
+      job.description.match(INTERN_STUDENT_ONLY) ??
+      [...job.description.matchAll(INTERN_GRADUATION_YEAR)].find((m) => Number(m.groups?.year) >= INTERN_STUDENT_FROM_YEAR) ??
+      job.description.match(INTERN_UNPAID);
+    return { reason, detail: `description: "${hit?.[0] ?? reason}"` };
+  }
 
   // The source's own seniority label (Himalayas), e.g. ["Senior"]. "Mid-level"
   // alone is not a drop: if the years asked fit, I meet the requirement.
   const tag = job.sourceSeniority.join(", ");
-  if (SOURCE_SENIOR.test(tag)) return `source says ${tag}`;
+  if (SOURCE_SENIOR.test(tag)) return { reason: `source says ${tag}`, detail: `source seniority: ${tag}` };
 
   // Highest REQUIRED "N years of experience" is the real requirement. Preferred
   // years never drop a posting.
   const max = highest(yearsAsked(job.description).required);
-  if (max && max.n >= dropFromYears) return `asks for ${dropFromYears}+ years`;
+  if (max && max.n >= dropFromYears) {
+    return { reason: `asks for ${dropFromYears}+ years`, detail: `required years: ${formatYears(max.n)} ("${max.text}")` };
+  }
   return null;
 }
 
@@ -360,20 +385,51 @@ function preferredByHeading(text: string, index: number): boolean {
   return false;
 }
 
-// Talent pools and future positions: returns why it's not a real opening, or
-// null. See section 6 of rules.ts.
+// "Future position", "expression of interest" in the DESCRIPTION: returns why
+// it's not a real opening, or null. The title alone never drops a posting
+// here; see notAnOpeningTitleFlag. Section 6 of rules.ts.
 export function notAnOpeningReason(job: Pick<Job, "title" | "description">): string | null {
-  const hit =
-    job.title.match(NOT_AN_OPENING_TITLE) ?? job.title.match(NOT_AN_OPENING) ?? job.description.match(NOT_AN_OPENING);
-  return hit ? `says "${hit[0].toLowerCase()}"` : null;
+  return notAnOpeningDrop(job)?.reason ?? null;
+}
+
+export function notAnOpeningDrop(job: Pick<Job, "title" | "description">): Drop | null {
+  const hit = job.description.match(NOT_AN_OPENING);
+  if (!hit) return null;
+  const word = hit[0].toLowerCase();
+  return { reason: `says "${word}"`, detail: `description: "${hit[0]}"` };
+}
+
+// Talent pool / general application / future position in the TITLE: kept as
+// "Check" with a note ("talent pool, read in full").
+export function notAnOpeningTitleFlag(title: string): Flag | null {
+  for (const r of NOT_AN_OPENING_TITLE_FLAGS) {
+    const m = title.match(r.pattern);
+    if (m) return { reason: r.label, detail: m[0] };
+  }
+  return null;
 }
 
 // Is the title in my lane? See section 4 of rules.ts.
 export function classifyRole(job: Pick<Job, "title" | "description">): RoleResult {
+  // General applications are never dropped by their title (Change 2 wins).
+  const opening = notAnOpeningTitleFlag(job.title);
+  if (opening?.reason === "general application, read in full") {
+    return { decision: "check", reason: "general application", note: opening };
+  }
+  // "Junior Machine Learning Engineer": outside my lane, but not excluded as
+  // data science, unless another exclusion matches too.
   const excluded = ROLE_EXCLUDE.find((r) => r.pattern.test(job.title));
+  const juniorMl = job.title.match(ROLE_JUNIOR_ML);
+  if (juniorMl && ROLE_EXCLUDE.every((r) => r.label === "data science / ML research" || !r.pattern.test(job.title))) {
+    return outsideLane("junior ML engineer", juniorMl[0]);
+  }
   if (excluded) return { decision: "drop", reason: `excluded: ${excluded.label}` };
   const included = ROLE_INCLUDE.find((r) => r.pattern.test(job.title));
   if (included) return { decision: "keep", reason: included.label };
+  for (const r of ROLE_OUTSIDE_LANE) {
+    const m = job.title.match(r.pattern);
+    if (m) return outsideLane(r.label, m[0]);
+  }
 
   // Second chance: an Engineer/Developer title with a strong stack match.
   const coreInDescription = CORE_STACK.filter((r) => r.pattern.test(job.description)).map((r) => r.label);
@@ -381,6 +437,10 @@ export function classifyRole(job: Pick<Job, "title" | "description">): RoleResul
     return { decision: "check", reason: `stack in description: ${coreInDescription.join(", ")}` };
   }
   return { decision: "drop", reason: "not in my lane" };
+}
+
+function outsideLane(label: string, matched: string): RoleResult {
+  return { decision: "check", reason: `outside lane: ${label}`, note: { reason: ROLE_OUTSIDE_LANE_NOTE, detail: matched } };
 }
 
 export function matchStack(job: Pick<Job, "title" | "description" | "tags">): StackMatch {
@@ -394,6 +454,36 @@ export function matchStack(job: Pick<Job, "title" | "description" | "tags">): St
 export function classifyEmployment(job: Pick<Job, "employmentType" | "title">): EmploymentKind {
   const text = `${job.employmentType} ${job.title}`;
   return EMPLOYMENT_RULES.find((r) => r.pattern.test(text))?.kind ?? "Not stated";
+}
+
+// ---------------------------------------------------------------------------
+// Evidence for the dropped file: the exact word or value that decided a drop.
+// ---------------------------------------------------------------------------
+
+export function roleDrop(job: Pick<Job, "title" | "description">): Drop | null {
+  const r = classifyRole(job);
+  if (r.decision !== "drop") return null;
+  const excluded = ROLE_EXCLUDE.find((x) => x.pattern.test(job.title));
+  const word = excluded ? job.title.match(excluded.pattern)?.[0] : null;
+  return { reason: r.reason, detail: word ? `title: ${word}` : `title not in lane list: ${job.title}` };
+}
+
+export function eligibilityDrop(job: ClassifiedJob): Drop | null {
+  const e = job.eligibility;
+  if (e.verdict !== "Not eligible") return null;
+  if (e.reason.startsWith("title says")) {
+    const region = EXCLUDED_LOCATIONS.find((r) => r.pattern.test(job.title));
+    return { reason: e.reason, detail: `title: ${job.title.match(region?.pattern ?? /$^/)?.[0] ?? job.title}` };
+  }
+  return { reason: e.reason, detail: `location: ${e.detail}` };
+}
+
+export function employmentDrop(job: ClassifiedJob, excluded: EmploymentKind[]): Drop | null {
+  if (!excluded.includes(job.employment) || internshipSignal(job)) return null;
+  const text = `${job.employmentType} ${job.title}`;
+  const rule = EMPLOYMENT_RULES.find((r) => r.pattern.test(text));
+  const word = rule ? text.match(rule.pattern)?.[0] : job.employment;
+  return { reason: job.employment, detail: `employment type/title: "${word}"` };
 }
 
 // ---------------------------------------------------------------------------
@@ -486,6 +576,16 @@ export function pythonHeavyFlag(job: Pick<Job, "title" | "description">): Flag |
   return { reason: "Python-heavy", detail: inTitle ? job.title : (strong[0] ?? "") };
 }
 
+// "Software Engineer II", "Experienced Developer" with no required years: the
+// title hints at a level but doesn't settle it. Skipped when levelFlag already
+// says "mid-level, no years stated" or the years decide.
+export function unclearLevelTitleFlag(job: Pick<Job, "title" | "description" | "sourceSeniority">): Flag | null {
+  const m = job.title.match(UNCLEAR_LEVEL_TITLE);
+  if (!m || yearsAsked(job.description).required.length > 0) return null;
+  if (levelFlag(job)?.reason === "mid-level, no years stated") return null;
+  return { reason: `unclear level word in title: ${m[0]}, read in full`, detail: m[0] };
+}
+
 // A launch, deadline or start date in a year before `now`'s year.
 export function staleFlag(description: string, now: Date): Flag | null {
   for (const m of description.matchAll(STALE_DATE)) {
@@ -499,7 +599,9 @@ export function staleFlag(description: string, now: Date): Flag | null {
 // Every review flag for a posting, in a fixed order.
 export function reviewFlags(job: Job, now: Date): Flag[] {
   return [
+    notAnOpeningTitleFlag(job.title),
     levelFlag(job),
+    unclearLevelTitleFlag(job),
     ...languageFlags(job.description, job.title),
     pythonHeavyFlag(job),
     staleFlag(job.description, now),

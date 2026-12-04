@@ -1,7 +1,7 @@
-import { classify, classifyRole, internshipSignal, levelDropReason, notAnOpeningReason } from "./classify.ts";
-import { EXCLUDED_EMPLOYMENT } from "./rules.ts";
-import { daysAgo } from "./text.ts";
-import type { ClassifiedJob, Job, SourceName } from "./types.ts";
+import { classify, classifyRole, eligibilityDrop, employmentDrop, levelDrop, notAnOpeningDrop, roleDrop } from "./classify.ts";
+import { CORE_STACK, EXCLUDED_EMPLOYMENT } from "./rules.ts";
+import { daysAgo, formatDate } from "./text.ts";
+import type { ClassifiedJob, Drop, Job, SourceName } from "./types.ts";
 
 // One line of the terminal summary: how many jobs a step removed, and why.
 export type StepReport = { step: string; before: number; dropped: number; reasons: Map<string, number> };
@@ -24,35 +24,60 @@ export function normaliseUrl(url: string): string {
 
 const normaliseText = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+// One removed posting, for output/dropped-<date>.md.
+export type DropRecord = { job: Job; step: string; reason: string; detail: string };
+
+// Every posting a step removes goes through DropLog.drop(), the ONLY way to
+// remove one, so each has a line in the dropped file. Step reports (the
+// terminal summary) are counted from the same records.
+export class DropLog {
+  readonly records: DropRecord[] = [];
+
+  drop(job: Job, step: string, d: Drop): void {
+    this.records.push({ job, step, reason: d.reason, detail: d.detail });
+  }
+
+  report(step: string, before: number): StepReport {
+    const reasons = new Map<string, number>();
+    let dropped = 0;
+    for (const r of this.records) {
+      if (r.step !== step) continue;
+      dropped++;
+      reasons.set(r.reason, (reasons.get(r.reason) ?? 0) + 1);
+    }
+    return { step, before, dropped, reasons };
+  }
+}
+
 // Keeps the first copy of each job. Sources are fetched with company boards
 // first, so a direct company posting wins over an aggregator copy.
 // "Same company + title" only counts across DIFFERENT sources: one company
 // board often lists the same title twice for different regions (US and EMEA),
 // and we must not throw away the EMEA one.
-export function dedupe(jobs: Job[]): { kept: Job[]; report: StepReport } {
-  const seenUrls = new Set<string>();
-  const sourceByCompanyTitle = new Map<string, string>();
+export function dedupe(jobs: Job[], log = new DropLog()): { kept: Job[]; report: StepReport } {
+  const step = "Duplicates";
+  const firstByUrl = new Map<string, Job>();
+  const firstByCompanyTitle = new Map<string, Job>();
   const kept: Job[] = [];
-  const reasons = new Map<string, number>();
 
   for (const job of jobs) {
     const urlKey = normaliseUrl(job.url);
     const ctKey = `${normaliseText(job.company)}|${normaliseText(job.title)}`;
-    const firstSource = sourceByCompanyTitle.get(ctKey);
-    const reason = seenUrls.has(urlKey)
-      ? "same URL"
-      : firstSource !== undefined && firstSource !== job.source
-        ? "same company + title"
-        : null;
-    if (reason) {
-      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    const sameUrl = firstByUrl.get(urlKey);
+    const sameCt = firstByCompanyTitle.get(ctKey);
+    if (sameUrl) {
+      log.drop(job, step, { reason: "same URL", detail: `duplicate of ${sameUrl.source} posting ${sameUrl.url}` });
       continue;
     }
-    seenUrls.add(urlKey);
-    if (firstSource === undefined) sourceByCompanyTitle.set(ctKey, job.source);
+    if (sameCt && sameCt.source !== job.source) {
+      log.drop(job, step, { reason: "same company + title", detail: `duplicate of ${sameCt.source} posting ${sameCt.url}` });
+      continue;
+    }
+    firstByUrl.set(urlKey, job);
+    if (!sameCt) firstByCompanyTitle.set(ctKey, job);
     kept.push(job);
   }
-  return { kept, report: { step: "Duplicates", before: jobs.length, dropped: jobs.length - kept.length, reasons } };
+  return { kept, report: log.report(step, jobs.length) };
 }
 
 export function isTooOld(job: Job, now: Date, maxAgeDays: number): boolean {
@@ -60,52 +85,48 @@ export function isTooOld(job: Job, now: Date, maxAgeDays: number): boolean {
   return age !== null && age > maxAgeDays; // undated jobs are kept
 }
 
-// Runs one filter step: keeps jobs where `dropReason` returns null and
-// counts the reasons for the rest.
-function filterStep<T>(step: string, items: T[], dropReason: (item: T) => string | null) {
+// Runs one filter step: keeps jobs where `dropFor` returns null and records
+// the rest in the log.
+function filterStep<T extends Job>(log: DropLog, step: string, items: T[], dropFor: (item: T) => Drop | null) {
   const kept: T[] = [];
-  const reasons = new Map<string, number>();
   for (const item of items) {
-    const reason = dropReason(item);
-    if (reason === null) kept.push(item);
-    else reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    const d = dropFor(item);
+    if (d === null) kept.push(item);
+    else log.drop(item, step, d);
   }
-  const report: StepReport = { step, before: items.length, dropped: items.length - kept.length, reasons };
-  return { kept, report };
+  return { kept, report: log.report(step, items.length) };
 }
 
 export type AgeRule = { maxAgeDays: number; boardSources: SourceName[]; boardMaxAgeDays: number };
 
 export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
+  const log = new DropLog();
   const reports: StepReport[] = [];
 
-  const unique = dedupe(jobs);
+  const unique = dedupe(jobs, log);
   reports.push(unique.report);
 
   // Company boards only list open jobs, so they get a longer limit.
-  const fresh = filterStep("Age", unique.kept, (j) => {
+  const fresh = filterStep(log, "Age", unique.kept, (j) => {
     const limit = age.boardSources.includes(j.source) ? age.boardMaxAgeDays : age.maxAgeDays;
-    return isTooOld(j, now, limit) ? `older than ${limit} days (${j.source})` : null;
+    if (!isTooOld(j, now, limit)) return null;
+    const posted = `posted ${daysAgo(j.postedAt, now)} days ago (${j.postedAt ? formatDate(j.postedAt) : "?"})`;
+    return { reason: `older than ${limit} days (${j.source})`, detail: posted };
   });
   reports.push(fresh.report);
 
-  const opening = filterStep("Real opening", fresh.kept, notAnOpeningReason);
+  const opening = filterStep(log, "Real opening", fresh.kept, notAnOpeningDrop);
   reports.push(opening.report);
 
   const classified = opening.kept.map((j) => classify(j, now));
 
-  const eligible = filterStep("Eligibility", classified, (j) =>
-    j.eligibility.verdict === "Not eligible" ? j.eligibility.reason : null,
-  );
+  const eligible = filterStep(log, "Eligibility", classified, eligibilityDrop);
   reports.push(eligible.report);
 
-  const level = filterStep("Level", eligible.kept, levelDropReason);
+  const level = filterStep(log, "Level", eligible.kept, (j) => levelDrop(j));
   reports.push(level.report);
 
-  const role = filterStep("Role", level.kept, (j) => {
-    const r = classifyRole(j);
-    return r.decision === "drop" ? r.reason : null;
-  });
+  const role = filterStep(log, "Role", level.kept, roleDrop);
   reports.push(role.report);
 
   // Jobs kept only thanks to their stack are always "Check". The original
@@ -114,6 +135,12 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
     const r = classifyRole(j);
     if (r.decision !== "check") return j;
     const e = j.eligibility;
+    // General application / outside my usual lane: the location reason stays,
+    // the note is a flag, and the verdict is always Check.
+    if (r.note) {
+      const flags = j.flags.some((f) => f.reason === r.note!.reason) ? j.flags : [r.note, ...j.flags];
+      return { ...j, flags, eligibility: { ...e, verdict: e.verdict === "Eligible" ? "Check" : e.verdict } };
+    }
     return {
       ...j,
       eligibility: {
@@ -125,23 +152,33 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
     };
   });
 
-  const stack = filterStep("Stack", roleChecked, (j) => (j.stack.core.length === 0 ? "no core stack match" : null));
+  // Postings with a Role-step Check note (general application, title outside
+  // my usual lane) skip this rule: with no core stack they stay Check with the
+  // extra note "no core stack listed". Every other posting needs a core match.
+  const hasRoleNote = (j: ClassifiedJob) => classifyRole(j).note !== undefined;
+  const stack = filterStep(log, "Stack", roleChecked, (j) =>
+    j.stack.core.length === 0 && !hasRoleNote(j)
+      ? { reason: "no core stack match", detail: `none of ${CORE_STACK.map((r) => r.label).join("/")} in title, tags or description` }
+      : null,
+  );
   reports.push(stack.report);
+  stack.kept = stack.kept.map((j): ClassifiedJob =>
+    j.stack.core.length === 0 ? { ...j, flags: [...j.flags, { reason: "no core stack listed", detail: "" }] } : j,
+  );
 
   // Intern postings were already checked by the Level step, so they pass here.
   // Other Internship-kind jobs (working student, trainee) are still dropped.
-  const employment = filterStep("Employment type", stack.kept, (j) =>
-    EXCLUDED_EMPLOYMENT.includes(j.employment) && !internshipSignal(j) ? j.employment : null,
-  );
+  const employment = filterStep(log, "Employment type", stack.kept, (j) => employmentDrop(j, EXCLUDED_EMPLOYMENT));
   reports.push(employment.report);
 
   // One board can post the same role per region. Now that the non-eligible
   // regions are gone, keep only one row per company + title for the tracker.
-  const seen = new Set<string>();
-  const oneRow = filterStep("Same role, 2nd region", employment.kept, (j) => {
+  const firstRow = new Map<string, ClassifiedJob>();
+  const oneRow = filterStep(log, "Same role, 2nd region", employment.kept, (j) => {
     const key = `${normaliseText(j.company)}|${normaliseText(j.title)}`;
-    if (seen.has(key)) return "already listed";
-    seen.add(key);
+    const first = firstRow.get(key);
+    if (first) return { reason: "already listed", detail: `same company + title as ${first.url} (${first.locationText || "no location"})` };
+    firstRow.set(key, j);
     return null;
   });
   reports.push(oneRow.report);
@@ -164,5 +201,5 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
       (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0),
   );
 
-  return { kept, reports, flagCounts };
+  return { kept, reports, flagCounts, dropped: log.records };
 }

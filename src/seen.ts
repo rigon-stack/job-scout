@@ -77,14 +77,20 @@ export function normaliseName(s: string): string {
 
 const companyRoleKey = (company: string, role: string) => `${normaliseName(company)}|${normaliseName(role)}`;
 
-// Splits kept jobs into new ones and the number already seen.
-export function skipSeen(jobs: ClassifiedJob[], entries: SeenEntry[]): { fresh: ClassifiedJob[]; skipped: number } {
+// Splits kept jobs into new ones and the ones already seen (`seen`, listed
+// in the dropped file by count and source only).
+export function skipSeen(
+  jobs: ClassifiedJob[],
+  entries: SeenEntry[],
+): { fresh: ClassifiedJob[]; skipped: number; seen: ClassifiedJob[] } {
   const links = new Set(entries.filter((e) => e.link !== "").map((e) => normaliseUrl(e.link)));
   const names = new Set(
     entries
       .filter((e) => normaliseName(e.company) !== "" && normaliseName(e.role) !== "")
       .map((e) => companyRoleKey(e.company, e.role)),
   );
-  const fresh = jobs.filter((j) => !links.has(normaliseUrl(j.url)) && !names.has(companyRoleKey(j.company, j.title)));
-  return { fresh, skipped: jobs.length - fresh.length };
+  const isSeen = (j: ClassifiedJob) => links.has(normaliseUrl(j.url)) || names.has(companyRoleKey(j.company, j.title));
+  const fresh = jobs.filter((j) => !isSeen(j));
+  const seen = jobs.filter(isSeen);
+  return { fresh, skipped: seen.length, seen };
 }

@@ -15,6 +15,39 @@ export const config = {
   retryWaitMs: 10_000,
   retryMaxWaitMs: 60_000,
 
+  // Still-open check: after filtering, each kept posting's URL is requested
+  // once (turn off with --skip-open-check). Nothing is dropped: the result
+  // ("open" / "closed" / "unknown") goes into the review and the CSV.
+  openCheck: {
+    timeoutMs: 10_000,
+    concurrency: 5,
+    // Pause between two requests to the same host.
+    hostDelayMs: 1000,
+    // A normal browser User-Agent: some job pages refuse unknown clients.
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    // Pages with less readable text than this (after removing scripts and
+    // tags) are JS-only: "unknown".
+    minTextLength: 200,
+    // Any of these in the page text (any case) -> "closed".
+    closedPhrases: [
+      "no longer accepting applications",
+      "no longer accepting new applications",
+      "position has been filled",
+      "this position is no longer available",
+      "job is no longer available",
+      "job is closed",
+      "job not found",
+      "this job has expired",
+      "job has expired",
+      "posting has expired",
+      "posting is closed",
+      "position is closed",
+      "position has been closed",
+      "applications are closed",
+    ] as string[],
+  },
+
   // Job-site postings older than this are dropped.
   maxAgeDays: 30,
   // Company boards only return postings that are still open, but their date is

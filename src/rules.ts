@@ -289,6 +289,20 @@ export const ROLE_INCLUDE: Rule[] = [
   { label: "developer relations", pattern: /\bdeveloper relations\b|\bdevrel\b/i },
 ];
 
+// Titles outside my usual lane that I still want to see: kept, but always as
+// "Check" with ROLE_OUTSIDE_LANE_NOTE, never Eligible. ROLE_EXCLUDE still wins
+// ("Pre-Sales Solutions Engineer", "Sales Engineer" stay dropped), except for
+// the junior ML rule, which is checked before the data science exclusion.
+export const ROLE_OUTSIDE_LANE_NOTE = "title outside my usual lane, read in full";
+export const ROLE_OUTSIDE_LANE: Rule[] = [
+  { label: "forward deployed / deployment / delivery engineer", pattern: /\bforward[- ]deploy(ed|ment)\b|\b(deployment|delivery) engineer/i },
+  { label: "solutions engineer", pattern: /\bsolutions? engineer/i },
+  { label: "applied AI / AI automation / AI orchestrator", pattern: /\b(ai automation|ai orchestrator|applied ai)\b/i },
+  { label: "developer advocate", pattern: /\bdeveloper advocate\b/i },
+];
+// Only with "junior": "Machine Learning Engineer" alone stays excluded.
+export const ROLE_JUNIOR_ML = /\bjunior\b.*\b(machine learning|ml) engineer/i;
+
 // Second chance for titles in neither list ("Supalite Engineer"): an
 // Engineer/Developer title whose DESCRIPTION mentions at least this many
 // CORE_STACK keywords is kept, but always as "Check" so I look at it myself.
@@ -326,15 +340,33 @@ export const EMPLOYMENT_RULES: Array<{ kind: "Internship" | "Contract" | "Full-t
 export const EXCLUDED_EMPLOYMENT: EmploymentKind[] = ["Part-time", "Internship"];
 
 // ---------------------------------------------------------------------------
-// 6. REAL OPENING: talent pools and "we might hire later" posts are not jobs.
-// NOT_AN_OPENING is checked against the title AND the description.
-// NOT_AN_OPENING_TITLE is checked against the title only: real postings often
-// mention a talent pool/community in passing ("join our talent community",
-// "our voice talent pool").
+// 6. REAL OPENING: talent pools and "we might hire later" posts.
+// NOT_AN_OPENING in the DESCRIPTION drops the posting. In the TITLE it, and the
+// talent pool / general application words, only mark it "Check". Talent
+// pool/community in the description is ignored: real postings often mention
+// one in passing ("join our talent community", "our voice talent pool").
 // ---------------------------------------------------------------------------
 
+// Only the DESCRIPTION can drop a posting here. The same words in the TITLE
+// are a title-only decision, so they keep the posting as "Check" instead
+// (NOT_AN_OPENING_TITLE_FLAGS below). Only LEVEL_DROP_TITLE words drop a
+// posting from its title alone.
 export const NOT_AN_OPENING = /\b(expressions? of interest|future positions?|potential positions?)\b/i;
-export const NOT_AN_OPENING_TITLE = /\btalent (pools?|community|communities)\b/i;
+// Title words that make a posting "Check", with the note shown in Notes.
+export const NOT_AN_OPENING_TITLE_FLAGS: Rule[] = [
+  { label: "talent pool, read in full", pattern: /\btalent (pools?|community|communities)\b/i },
+  {
+    label: "general application, read in full",
+    pattern:
+      /\b(general|open|speculative|unsolicited|spontaneous) applications?\b|\bspontan\p{L}*[- ]?bewerbung|\binitiativbewerbung|\bfound no open roles?\b|\bdon['’]?t see (what|the role|a role|a job) you['’]?re looking for\b/iu,
+  },
+  { label: "possibly not a current opening, read in full", pattern: NOT_AN_OPENING },
+];
+
+// Title words that hint at a level but don't settle it ("Software Engineer
+// II", "Experienced Developer"). Never a drop: the posting is kept as "Check"
+// with "unclear level word in title" unless the years already decide.
+export const UNCLEAR_LEVEL_TITLE = /\b(mid[- ]?level|mid|intermediate|experienced)\b|\bII\b/i;
 
 // ---------------------------------------------------------------------------
 // 7. REVIEW FLAGS: kept, but marked "Check" with a reason. Checked against the

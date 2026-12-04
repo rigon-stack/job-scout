@@ -13,6 +13,7 @@ npm start            # uses API responses cached in cache/ for up to 1 hour
 npm run refresh      # ignore the cache and fetch again
 npm start -- --max-age 14   # job-site postings up to 14 days old (default 30)
 npm start -- --check-boards resend n8n   # which board slugs return jobs (no search)
+npm start -- --skip-open-check           # don't request each kept posting's URL
 npm test             # unit tests
 npm run typecheck    # tsc --noEmit
 npm run samples      # re-save one raw response per source into samples/
@@ -38,12 +39,35 @@ apart. A slug that returns jobs can still be a different company (Greenhouse
 
 - `output/jobs-YYYY-MM-DD.csv`: tracker columns with a header row, best matches
   first. Notes says why each job was kept and how many days ago it was posted.
-  Tracker column Q (Furthest stage) is left empty.
+  Tracker column Q (Furthest stage) is left empty. One extra last column,
+  "Open", holds the still-open check (see below).
 - `output/review-YYYY-MM-DD.md`: the same jobs as a readable table for
   reviewing: company, role, source, verdict (Eligible / Check), every reason
   and note (the location reason, then each review flag in bold with its
   evidence), level, posted date, and link. Long evidence such as Himalayas'
-  country lists is cut at 120 characters.
+  country lists is cut at 120 characters. The last column is "Open", and
+  closed / unknown postings are listed again in their own sections at the end.
+- `output/dropped-YYYY-MM-DD.md`: every posting the filters removed. At the
+  top: fetched, kept, dropped, skipped as seen, and a count per drop reason
+  (and seen per source). Then one line per dropped posting, grouped by step
+  and reason: title · company · source · location · evidence (e.g. "title:
+  Senior", "required years: 5") · URL. Every filter step removes postings only
+  through `DropLog.drop()` in `src/pipeline.ts`, so fetched = kept + dropped +
+  seen always holds. Seen postings get only counts, not a line each.
+
+### Still-open check
+
+After filtering, each new posting's URL is requested once (10 s timeout, 5 at
+a time, requests to one host 1 s apart, a normal browser User-Agent; settings
+in `config.openCheck`). Nothing is dropped:
+
+- **open**: 2xx and no closed phrase in the page text
+- **closed**: 404 / 410, or the page says one of `config.openCheck.closedPhrases`
+  ("no longer accepting applications", "position has been filled", ...)
+- **unknown**: timeout or network error, 403 / 429 / other status, a redirect
+  to a generic careers page, or a JS-only page with no readable text
+
+`--skip-open-check` turns it off (Open says "not checked").
 
 ## Where to change things
 
@@ -62,8 +86,11 @@ apart. A slug that returns jobs can still be a different company (Greenhouse
 2. **Dedupe** by URL, then by company + title (company boards win).
 3. **Age**: drop job-site postings older than 30 days (or `--max-age`),
    company-board postings (Greenhouse, Lever, Ashby) older than 90 days.
-4. **Real opening**: drop talent pools: "Talent Pool" / "Talent Community" in the title;
-   "Expression of Interest", "Future Position", "potential position" in title or description.
+4. **Real opening**: drop postings whose DESCRIPTION says "Expression of
+   Interest", "Future Position" or "potential position". In the TITLE these,
+   "Talent Pool" / "Talent Community" and "General / Open Application" don't
+   drop: the posting is kept as **Check** with a note ("talent pool, read in
+   full"). The only title-alone level drop is the always-drop words in step 6.
 5. **Eligibility**: Eligible / Check / Not eligible, from location (+ title region; description only downgrades).
    Hybrid and on-site postings are kept only when the location is in Kosovo
    (Kosovo/Kosova or a Kosovo city such as Prishtina/Pristina/Prishtinë,
@@ -122,6 +149,9 @@ apart. A slug that returns jobs can still be a different company (Greenhouse
 11. **Review flags**: nothing is dropped here. Any of these makes a kept
     posting **Check**, and each one shows in the review file with its evidence:
     - "stretch: asks N years" and "no level or years stated" (step 6).
+    - "talent pool / general application / possibly not a current opening,
+      read in full" (step 4) and "unclear level word in title: Experienced,
+      read in full" (unclear level words never drop a posting).
     - "requires <language>": the description REQUIRES fluency in a language
       other than English or Albanian ("fluent German required", "native
       Polish", "German (C1)", "must speak Spanish", "sehr gute

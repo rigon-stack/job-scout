@@ -1,7 +1,7 @@
 // Writes output/review-YYYY-MM-DD.md: a readable table of the kept jobs, for
 // reviewing before adding them to the tracker by hand.
 import { mkdir, writeFile } from "node:fs/promises";
-import { postedText } from "./csv.ts";
+import { openText, postedText } from "./csv.ts";
 import { formatDate } from "./text.ts";
 import type { ClassifiedJob } from "./types.ts";
 
@@ -43,8 +43,8 @@ export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date, counts?: RunC
       : []),
     `${jobs.length} jobs: ${eligible} Eligible, ${jobs.length - eligible} Check. Eligible first.`,
     "",
-    "| # | Company | Role | Source | Verdict | Reasons and notes | Level | Posted | Link |",
-    "|---|---|---|---|---|---|---|---|---|",
+    "| # | Company | Role | Source | Verdict | Reasons and notes | Level | Posted | Link | Open |",
+    "|---|---|---|---|---|---|---|---|---|---|",
   ];
   const rows = jobs.map((j, i) => {
     const cells = [
@@ -57,10 +57,26 @@ export function toReviewMarkdown(jobs: ClassifiedJob[], now: Date, counts?: RunC
       levelText(j),
       postedText(j.postedAt, now),
       j.url,
+      openText(j),
     ];
     return `| ${cells.map(mdCell).join(" | ")} |`;
   });
-  return [...header, ...rows, ""].join("\n");
+  return [...header, ...rows, "", ...notOpenSection(jobs), ""].join("\n");
+}
+
+// Closed and unknown postings again, at the end, as a list (not a table, so
+// the seen-list reader doesn't count them twice). Numbers match the table.
+function notOpenSection(jobs: ClassifiedJob[]): string[] {
+  if (jobs.every((j) => !j.open || j.open.status === "not checked")) return ["Still-open check: not run."];
+  const lines: string[] = [];
+  for (const status of ["closed", "unknown"] as const) {
+    const hits = jobs.map((j, i) => ({ j, n: i + 1 })).filter(({ j }) => j.open?.status === status);
+    lines.push(`## ${status === "closed" ? "Closed" : "Unknown"} (still-open check): ${hits.length}`, "");
+    for (const { j, n } of hits) lines.push(`- #${n} ${mdCell(j.company)} · ${mdCell(j.title)} · ${j.open!.detail} · ${j.url}`);
+    if (hits.length === 0) lines.push("- none");
+    lines.push("");
+  }
+  return lines;
 }
 
 export async function writeReview(jobs: ClassifiedJob[], now: Date, counts?: RunCounts): Promise<string> {

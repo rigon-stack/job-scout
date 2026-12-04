@@ -50,7 +50,16 @@ export type Flag = { reason: string; detail: string };
 export type StackMatch = { core: string[]; bonus: string[] };
 // "keep": title is in my lane. "check": not in my lane list, but the stack
 // matches, so keep it as Check. "drop": excluded or not in my lane.
-export type RoleResult = { decision: "keep" | "check" | "drop"; reason: string };
+// `note`: a Check flag the Role step adds itself (general application, title
+// outside my usual lane); the posting is never Eligible.
+export type RoleResult = { decision: "keep" | "check" | "drop"; reason: string; note?: Flag };
+// Why a filter step removed a posting: `reason` is counted in the summary,
+// `detail` is the exact evidence ("title: Senior", "required years: 5").
+export type Drop = { reason: string; detail: string };
+
+// Still-open check of a kept posting's URL (src/openCheck.ts).
+export type OpenStatus = "open" | "closed" | "unknown" | "not checked";
+export type OpenResult = { status: OpenStatus; detail: string };
 
 export type ClassifiedJob = Job & {
   eligibility: Eligibility;
@@ -60,4 +69,6 @@ export type ClassifiedJob = Job & {
   // Things to check before applying ("stretch: asks 2 years", "requires
   // German", "Python-heavy", ...). Any flag makes the verdict "Check".
   flags: Flag[];
+  // Set by the still-open check after filtering; absent before it runs.
+  open?: OpenResult;
 };

@@ -2,7 +2,7 @@
 // samples/ (the file is named in each comment).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { classifyEligibility, classifyEmployment, classifyLevel, classifyRole, levelDropReason, matchStack, notAnOpeningReason } from "../src/classify.ts";
+import { classifyEligibility, classifyEmployment, classifyLevel, classifyRole, levelDropReason, matchStack, notAnOpeningReason, notAnOpeningTitleFlag } from "../src/classify.ts";
 import { ROLE_EXCLUDE, ROLE_INCLUDE } from "../src/rules.ts";
 import type { Workplace } from "../src/types.ts";
 
@@ -583,11 +583,18 @@ describe("level filter: reading the years (threshold 2 passed in)", () => {
 describe("notAnOpeningReason", () => {
   const reason = (title: string, description = "") => notAnOpeningReason({ title, description });
 
-  test("talent pools and future positions in the title are dropped", () => {
-    assert.equal(reason("Backend, Frontend, and Fullstack Engineering Expression of Interest Form"), 'says "expression of interest"');
-    assert.equal(reason("Junior Frontend Developer - Future Position"), 'says "future position"');
-    assert.equal(reason("Join our Talent Pool"), 'says "talent pool"');
-    assert.equal(reason("Engineering Talent Community"), 'says "talent community"');
+  test("talent pools and future positions in the title are NOT dropped (title alone): kept as Check", () => {
+    assert.equal(reason("Backend, Frontend, and Fullstack Engineering Expression of Interest Form"), null);
+    assert.equal(reason("Junior Frontend Developer - Future Position"), null);
+    assert.equal(reason("Join our Talent Pool"), null);
+    assert.equal(reason("Engineering Talent Community"), null);
+    const flag = (t: string) => notAnOpeningTitleFlag(t)?.reason;
+    assert.equal(flag("Backend, Frontend, and Fullstack Engineering Expression of Interest Form"), "possibly not a current opening, read in full");
+    assert.equal(flag("Junior Frontend Developer - Future Position"), "possibly not a current opening, read in full");
+    assert.equal(flag("Join our Talent Pool"), "talent pool, read in full");
+    assert.equal(flag("Engineering Talent Community"), "talent pool, read in full");
+    assert.equal(flag("Software Engineer - General Application"), "general application, read in full");
+    assert.equal(flag("Junior Full Stack Developer"), undefined);
   });
   test("future/potential position and expression of interest in the description are dropped", () => {
     assert.equal(reason("Junior Frontend Developer", "This is a potential position. Planned for hiring in Q4 - 2024."), 'says "potential position"');
