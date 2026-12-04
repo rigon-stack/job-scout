@@ -47,7 +47,7 @@ describe("dropped file: no posting disappears without a line", () => {
     job({ title: "Software Engineer", description: `${GOOD} 5+ years of experience required.` }), // level: years
     job({ title: "Product Designer" }), // role: excluded
     job({ title: "Release Manager Assistant", description: GOOD }), // level: Manager
-    job({ title: "Backend Developer", description: "Go and Rust." }), // stack
+    job({ title: "Backend Developer", description: "Go and Rust." }), // in my lane: kept as Check, no core stack
     job({ title: "Full Stack Developer", employmentType: "part_time" }), // employment
     job({ source: "Ashby", company: "Same", title: "Full Stack Developer", url: "https://a.com/1" }),
     job({ source: "Ashby", company: "Same", title: "Full Stack Developer", url: "https://a.com/2" }), // 2nd region
@@ -60,7 +60,7 @@ describe("dropped file: no posting disappears without a line", () => {
     const { kept, dropped } = runPipeline(sample, NOW, AGE);
     const { fresh, seen } = skipSeen(kept, [{ company: "Seen Co", role: "Frontend Developer", link: "" }]);
     assert.equal(sample.length, fresh.length + dropped.length + seen.length);
-    assert.ok(dropped.length >= 11, `only ${dropped.length} dropped`);
+    assert.ok(dropped.length >= 10, `only ${dropped.length} dropped`);
     assert.equal(seen.length, 1);
     const ids = [...fresh, ...seen, ...dropped.map((d) => d.job)].map(idOf).sort();
     assert.deepEqual(ids, sample.map(idOf).sort());
@@ -93,6 +93,13 @@ describe("title-only drops only for always-drop words", () => {
     assert.equal(run("Senior Software Engineer").kept.length, 0);
     assert.deepEqual(levelDrop({ title: "Sr. Software Engineer", description: "", sourceSeniority: [] })?.detail, "title: Sr");
     assert.equal(run("Sr. Software Engineer").kept.length, 0);
+  });
+
+  test("'Director' in the title is an always-drop word (whole word only)", () => {
+    assert.equal(run("Software Engineering Director").kept.length, 0);
+    assert.equal(levelDrop({ title: "Software Engineering Director", description: "", sourceSeniority: [] })?.detail, "title: Director");
+    assert.equal(levelDrop({ title: "Director of Engineering", description: "", sourceSeniority: [] })?.reason, "title says Director");
+    assert.equal(levelDrop({ title: "Directory Services Engineer", description: "", sourceSeniority: [] }), null);
   });
 
   test("'Software Engineer – Talent Pool' is kept as Check with a note", () => {
@@ -307,12 +314,58 @@ describe("Stack rule: skipped only for postings with a Role-step Check note", ()
     assert.ok(!kept[0]!.flags.some((f) => f.reason === "no core stack listed"));
   });
 
-  test("every other posting keeps the Stack rule", () => {
-    for (const title of ["Backend Developer", "Junior Full Stack Developer", "Frontend Engineer"]) {
+  test("titles in my lane are never dropped by Stack: Check with 'no core stack listed'", () => {
+    for (const title of [
+      "Backend Developer",
+      "Junior Full Stack Developer",
+      "Frontend Engineer",
+      "Product Engineer",
+      "Software Developer",
+      "AI Engineer",
+    ]) {
       const { kept, dropped } = run(title);
-      assert.equal(kept.length, 0, title);
-      assert.equal(dropped[0]?.step, "Stack");
-      assert.equal(dropped[0]?.reason, "no core stack match");
+      assert.equal(kept.length, 1, `${title} was dropped: ${dropped[0]?.step} ${dropped[0]?.reason}`);
+      assert.equal(kept[0]!.eligibility.verdict, "Check", title);
+      assert.ok(kept[0]!.flags.some((f) => f.reason === "no core stack listed"), title);
     }
+  });
+
+  test("an in-lane title WITH a core stack is unchanged (Eligible, no extra note)", () => {
+    const { kept } = runPipeline([job({ title: "Junior Full Stack Developer", description: GOOD })], NOW, AGE);
+    assert.equal(kept[0]!.eligibility.verdict, "Eligible");
+    assert.ok(!kept[0]!.flags.some((f) => f.reason === "no core stack listed"));
+  });
+
+  test("titles out of my lane are still dropped by Role, not rescued by the Stack change", () => {
+    const { kept, dropped } = run("Release Engineer");
+    assert.equal(kept.length, 0);
+    assert.equal(dropped[0]?.step, "Role");
+  });
+});
+
+describe("Level: a source seniority label alone never drops", () => {
+  const run = (title: string, sourceSeniority: string[], description = GOOD) =>
+    runPipeline([job({ source: "Himalayas", title, sourceSeniority, description })], NOW, AGE);
+
+  test("Senior / Director / Executive / Manager labels are kept as Check with a note", () => {
+    for (const label of ["Senior", "Director", "Executive", "Mid-level, Manager", "Mid-level, Senior"]) {
+      const { kept, dropped } = run("Full Stack Developer", [label]);
+      assert.equal(kept.length, 1, `${label}: ${dropped[0]?.reason}`);
+      assert.equal(kept[0]!.eligibility.verdict, "Check");
+      const note = `source label says ${label}, title and years don't; read in full`;
+      assert.ok(kept[0]!.flags.some((f) => f.reason === note), kept[0]!.flags.map((f) => f.reason).join("; "));
+    }
+  });
+
+  test("title words and required years still drop, whatever the label", () => {
+    assert.equal(run("Senior Full Stack Developer", ["Senior"]).dropped[0]?.detail, "title: Senior");
+    const years = run("Full Stack Developer", ["Senior"], `${GOOD} 5+ years of experience required.`);
+    assert.equal(years.kept.length, 0);
+    assert.match(years.dropped[0]!.detail, /^required years: 5/);
+  });
+
+  test("no note without a senior label", () => {
+    const { kept } = run("Full Stack Developer", ["Entry-level"]);
+    assert.ok(!kept[0]!.flags.some((f) => f.reason.startsWith("source label says")));
   });
 });

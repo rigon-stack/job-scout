@@ -282,10 +282,8 @@ export function levelDrop(
     return { reason, detail: `description: "${hit?.[0] ?? reason}"` };
   }
 
-  // The source's own seniority label (Himalayas), e.g. ["Senior"]. "Mid-level"
-  // alone is not a drop: if the years asked fit, I meet the requirement.
-  const tag = job.sourceSeniority.join(", ");
-  if (SOURCE_SENIOR.test(tag)) return { reason: `source says ${tag}`, detail: `source seniority: ${tag}` };
+  // The source's own seniority label (Himalayas: "Senior", "Director", ...)
+  // never drops a posting on its own: sourceLabelFlag marks it "Check".
 
   // Highest REQUIRED "N years of experience" is the real requirement. Preferred
   // years never drop a posting.
@@ -586,6 +584,14 @@ export function unclearLevelTitleFlag(job: Pick<Job, "title" | "description" | "
   return { reason: `unclear level word in title: ${m[0]}, read in full`, detail: m[0] };
 }
 
+// Himalayas' seniority label says Senior / Director / Executive / Manager /
+// Lead, but the title and the required years didn't drop the posting.
+export function sourceLabelFlag(job: Pick<Job, "sourceSeniority">): Flag | null {
+  const tag = job.sourceSeniority.join(", ");
+  if (!SOURCE_SENIOR.test(tag)) return null;
+  return { reason: `source label says ${tag}, title and years don't; read in full`, detail: tag };
+}
+
 // A launch, deadline or start date in a year before `now`'s year.
 export function staleFlag(description: string, now: Date): Flag | null {
   for (const m of description.matchAll(STALE_DATE)) {
@@ -601,6 +607,7 @@ export function reviewFlags(job: Job, now: Date): Flag[] {
   return [
     notAnOpeningTitleFlag(job.title),
     levelFlag(job),
+    sourceLabelFlag(job),
     unclearLevelTitleFlag(job),
     ...languageFlags(job.description, job.title),
     pythonHeavyFlag(job),

@@ -564,8 +564,9 @@ describe("level filter: reading the years (threshold 2 passed in)", () => {
     assert.equal(drop("Full Stack Developer", "2+ years of hands-on experience", ["Mid-level"]), "asks for 2+ years");
     assert.equal(drop("Full Stack Developer", "", ["Mid-level"]), null);
   });
-  test("a Senior source label is dropped", () => {
-    assert.equal(drop("Junior Developer", "", ["Senior"]), "source says Senior");
+  test("a Senior source label alone is not a drop (kept as Check, see sourceLabelFlag)", () => {
+    assert.equal(drop("Junior Developer", "", ["Senior"]), null);
+    assert.equal(drop("Developer", "3+ years of experience", ["Senior"]), "asks for 2+ years");
   });
   test("an Entry-level or Junior source label is a keep signal", () => {
     assert.equal(drop("Frontend Engineer", "", ["Entry-level"]), null);

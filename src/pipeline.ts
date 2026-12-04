@@ -152,12 +152,16 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
     };
   });
 
-  // Postings with a Role-step Check note (general application, title outside
-  // my usual lane) skip this rule: with no core stack they stay Check with the
-  // extra note "no core stack listed". Every other posting needs a core match.
-  const hasRoleNote = (j: ClassifiedJob) => classifyRole(j).note !== undefined;
+  // Titles in my lane (ROLE_INCLUDE) and postings with a Role-step Check note
+  // (general application, title outside my usual lane) skip this rule: with
+  // no core stack they stay Check with the extra note "no core stack listed".
+  // Every other posting needs a core match.
+  const skipsStack = (j: ClassifiedJob) => {
+    const r = classifyRole(j);
+    return r.decision === "keep" || r.note !== undefined;
+  };
   const stack = filterStep(log, "Stack", roleChecked, (j) =>
-    j.stack.core.length === 0 && !hasRoleNote(j)
+    j.stack.core.length === 0 && !skipsStack(j)
       ? { reason: "no core stack match", detail: `none of ${CORE_STACK.map((r) => r.label).join("/")} in title, tags or description` }
       : null,
   );

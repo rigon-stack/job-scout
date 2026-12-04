@@ -199,10 +199,11 @@ export const HEADING_WORDS =
 // Level FILTER (pipeline "Level" step). Separate from the Level column above.
 // Drop wins over keep: "Senior Associate" and a "Junior" title asking for 3+
 // years are dropped. Postings with no level and no years are KEPT as "Check".
+// Always-drop words: senior, sr, lead, staff, principal, head, manager, director.
 // "Mid-level"/"Intermediate" and "Founding" titles are not in this list: the
 // years decide. Internships are not in it either: they have their own rule below.
 export const LEVEL_DROP_TITLE =
-  /\b(senior|sr\.?|lead|staff|principal|head|manager)\b/i;
+  /\b(senior|sr\.?|lead|staff|principal|head|manager|director)\b/i;
 export const LEVEL_KEEP_TITLE = /\b(junior|jr\.?|entry([- ]level)?|graduate|new[- ]grad|associate)\b/i;
 // The years threshold is in config.ts (levelDropFromYears, levelStretchFromYears).
 // For a range like "1-3 years" the lower bound counts: that's the minimum they

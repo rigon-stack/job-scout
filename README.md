@@ -122,9 +122,11 @@ in `config.openCheck`). Nothing is dropped:
    of paid parental leave") don't count.
    With several required counts the highest counts; in a range the lower number
    counts ("1-3 years" = 1; "2-4 years" = 2: kept, "stretch: asks 2 years").
-   Senior, Sr, Lead, Staff, Principal, Head and Manager titles and
-   Himalayas/Jobicy Senior, Manager, Director, Executive and Lead labels always
-   drop. A "Founding" title is decided by the years like any other.
+   Senior, Sr, Lead, Staff, Principal, Head, Manager and Director titles
+   always drop. A source's own Senior, Manager, Director, Executive or Lead
+   label never drops on its own: the posting is kept as **Check** with
+   "source label says <label>, title and years don't; read in full". A
+   "Founding" title is decided by the years like any other.
    Internships (an Intern/Internship title or label) skip the years rule: they drop when only current students can apply ("currently
    enrolled", "graduating in 2027" or later…) or when unpaid ("unpaid", "for
    credit only"…), and are kept otherwise with Level "Internship", or
