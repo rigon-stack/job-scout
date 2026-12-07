@@ -1,7 +1,6 @@
-// Writes output/dropped-YYYY-MM-DD.md: every posting the filters removed, with
+// Text of output/dropped-<stamp>.md (written by src/runFiles.ts): every posting the filters removed, with
 // the step, the reason and the exact evidence, so nothing disappears silently.
 // Postings skipped as seen (in an earlier review) are only counted.
-import { mkdir, writeFile } from "node:fs/promises";
 import type { DropRecord } from "./pipeline.ts";
 import { formatDate } from "./text.ts";
 import type { Job } from "./types.ts";
@@ -54,12 +53,4 @@ export function toDroppedMarkdown(c: DroppedCounts, now: Date): string {
     }
   }
   return [...lines, ""].join("\n");
-}
-
-export async function writeDropped(c: DroppedCounts, now: Date): Promise<string> {
-  const dir = new URL("../output/", import.meta.url);
-  await mkdir(dir, { recursive: true });
-  const name = `dropped-${formatDate(now)}.md`;
-  await writeFile(new URL(name, dir), toDroppedMarkdown(c, now));
-  return `output/${name}`;
 }

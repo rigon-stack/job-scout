@@ -58,7 +58,7 @@ const OLD_REVIEW = [
 describe("already seen in earlier reviews", () => {
   test("link match (ignoring www, tracking params, trailing slash)", async () => {
     const dir = await outputDir("link", { "review-2026-11-20.md": OLD_REVIEW });
-    const entries = await loadEarlierReviews("2026-12-02", dir);
+    const entries = await loadEarlierReviews(dir);
     const { fresh, skipped } = skipSeen(
       [job({ company: "Zed", title: "Backend Engineer" }), job({ company: "Zed", title: "Data Engineer", url: "https://example.com/jobs/2" })],
       entries,
@@ -90,10 +90,10 @@ describe("already seen in earlier reviews", () => {
 
   test("no earlier reviews: everything is new", async () => {
     // No output dir at all.
-    assert.deepEqual(await loadEarlierReviews("2026-12-02", pathToFileURL(join(tmp, "missing/"))), []);
-    // Only today's file (the one being rewritten) and a later one: not earlier.
-    const dir = await outputDir("today", { "review-2026-12-02.md": OLD_REVIEW, "jobs-2026-11-20.csv": "x" });
-    const entries = await loadEarlierReviews("2026-12-02", dir);
+    assert.deepEqual(await loadEarlierReviews(pathToFileURL(join(tmp, "missing/"))), []);
+    // Only files that are not review files.
+    const dir = await outputDir("none", { "jobs-2026-11-20.csv": "x", "dropped-2026-11-20.md": OLD_REVIEW, "review-notes.md": OLD_REVIEW });
+    const entries = await loadEarlierReviews(dir);
     assert.deepEqual(entries, []);
     const jobs = [job({})];
     const { fresh, skipped } = skipSeen(jobs, entries);

@@ -1,14 +1,14 @@
-// A kept job counts as already seen if it appeared in an earlier
-// output/review-YYYY-MM-DD.md: same link, or same company + role after
+// A kept job counts as already seen if it appeared in any earlier review
+// file in output/ (old review-YYYY-MM-DD.md names and the stamped
+// review-YYYY-MM-DD_HHMM.md ones): same link, or same company + role after
 // normalizing. Seen jobs are skipped completely; the review file lists only
 // new ones. No earlier review files -> everything is new.
 import { readdir, readFile } from "node:fs/promises";
 import { normaliseUrl } from "./pipeline.ts";
+import { isRunFile, OUTPUT_DIR } from "./runFiles.ts";
 import type { ClassifiedJob } from "./types.ts";
 
 export type SeenEntry = { company: string; role: string; link: string };
-
-export const OUTPUT_DIR = new URL("../output/", import.meta.url);
 
 // Splits a markdown table row on "|" that mdCell didn't escape as "\|".
 function splitRow(line: string): string[] {
@@ -43,9 +43,10 @@ export function parseReview(text: string): SeenEntry[] {
   return entries;
 }
 
-// Postings from review files dated before `today` (YYYY-MM-DD). The file for
-// today is the one about to be written, so it doesn't count.
-export async function loadEarlierReviews(today: string, dir: URL = OUTPUT_DIR): Promise<SeenEntry[]> {
+// Postings from every review file already in output/. Call this before the
+// run writes its own review file: each run gets a new file name, so every
+// file found here is from an earlier run (also one from earlier today).
+export async function loadEarlierReviews(dir: URL = OUTPUT_DIR): Promise<SeenEntry[]> {
   let names: string[];
   try {
     names = await readdir(dir);
@@ -53,7 +54,7 @@ export async function loadEarlierReviews(today: string, dir: URL = OUTPUT_DIR): 
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
-  const earlier = names.filter((n) => /^review-\d{4}-\d{2}-\d{2}\.md$/.test(n) && n.slice(7, 17) < today).sort();
+  const earlier = names.filter((n) => isRunFile(n, "review", "md")).sort();
   const entries: SeenEntry[] = [];
   for (const n of earlier) entries.push(...parseReview(await readFile(new URL(n, dir), "utf8")));
   return entries;

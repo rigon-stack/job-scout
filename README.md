@@ -37,17 +37,24 @@ apart. A slug that returns jobs can still be a different company (Greenhouse
 
 ## Output
 
-- `output/jobs-YYYY-MM-DD.csv`: tracker columns with a header row, best matches
+Every run writes its own three files, named by the local date and time the
+run started (`jobs-2026-12-07_1903.csv`), so a run never overwrites another
+run's files: not a second run on the same day, and not a run that goes past
+midnight. If the name is already taken (two runs in the same minute) the later
+run gets `-2`, `-3`, ... (`jobs-2026-12-07_1903-2.csv`). Older files named by
+date only (`review-2026-12-04.md`) are still read by the seen filter.
+
+- `output/jobs-YYYY-MM-DD_HHMM.csv`: tracker columns with a header row, best matches
   first. Notes says why each job was kept and how many days ago it was posted.
   Tracker column Q (Furthest stage) is left empty. One extra last column,
   "Open", holds the still-open check (see below).
-- `output/review-YYYY-MM-DD.md`: the same jobs as a readable table for
+- `output/review-YYYY-MM-DD_HHMM.md`: the same jobs as a readable table for
   reviewing: company, role, source, verdict (Eligible / Check), every reason
   and note (the location reason, then each review flag in bold with its
   evidence), level, posted date, and link. Long evidence such as Himalayas'
   country lists is cut at 120 characters. The last column is "Open", and
   closed / unknown postings are listed again in their own sections at the end.
-- `output/dropped-YYYY-MM-DD.md`: every posting the filters removed. At the
+- `output/dropped-YYYY-MM-DD_HHMM.md`: every posting the filters removed. At the
   top: fetched, kept, dropped, skipped as seen, and a count per drop reason
   (and seen per source). Then one line per dropped posting, grouped by step
   and reason: title · company · source · location · evidence (e.g. "title:

@@ -1,6 +1,5 @@
-// Writes output/review-YYYY-MM-DD.md: a readable table of the kept jobs, for
+// Text of output/review-<stamp>.md (written by src/runFiles.ts): a readable table of the kept jobs, for
 // reviewing before adding them to the tracker by hand.
-import { mkdir, writeFile } from "node:fs/promises";
 import { openText, postedText } from "./csv.ts";
 import { formatDate } from "./text.ts";
 import type { ClassifiedJob } from "./types.ts";
@@ -77,12 +76,4 @@ function notOpenSection(jobs: ClassifiedJob[]): string[] {
     lines.push("");
   }
   return lines;
-}
-
-export async function writeReview(jobs: ClassifiedJob[], now: Date, counts?: RunCounts): Promise<string> {
-  const dir = new URL("../output/", import.meta.url);
-  await mkdir(dir, { recursive: true });
-  const name = `review-${formatDate(now)}.md`;
-  await writeFile(new URL(name, dir), toReviewMarkdown(jobs, now, counts));
-  return `output/${name}`;
 }

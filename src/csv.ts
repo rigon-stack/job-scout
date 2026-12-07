@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { daysAgo, formatDate } from "./text.ts";
 import type { ClassifiedJob, SourceName } from "./types.ts";
 
@@ -113,13 +112,8 @@ export function toCsv(rows: string[][]): string {
   return rows.map((r) => r.map(escape).join(",")).join("\r\n") + "\r\n";
 }
 
-// Writes output/jobs-YYYY-MM-DD.csv (with a header row) and returns its path.
-// This is the only output: rows are reviewed and added to the sheet by hand.
-export async function writeCsv(jobs: ClassifiedJob[], now: Date): Promise<string> {
-  const dir = new URL("../output/", import.meta.url);
-  await mkdir(dir, { recursive: true });
-  const name = `jobs-${formatDate(now)}.csv`;
-  const rows = jobs.map((j) => toTrackerRow(j, now));
-  await writeFile(new URL(name, dir), toCsv([[...TRACKER_COLUMNS], ...rows]));
-  return `output/${name}`;
+// Text of output/jobs-<stamp>.csv (with a header row); src/runFiles.ts writes
+// it. Rows are reviewed and added to the sheet by hand.
+export function toJobsCsv(jobs: ClassifiedJob[], now: Date): string {
+  return toCsv([[...TRACKER_COLUMNS], ...jobs.map((j) => toTrackerRow(j, now))]);
 }

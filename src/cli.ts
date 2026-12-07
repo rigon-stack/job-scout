@@ -6,13 +6,13 @@
 import { parseCheckBoards, parseMaxAge } from "./args.ts";
 import { checkBoards, formatBoardReport } from "./boards.ts";
 import { config } from "./config.ts";
-import { writeCsv } from "./csv.ts";
-import { writeDropped } from "./dropped.ts";
+import { toJobsCsv } from "./csv.ts";
+import { toDroppedMarkdown } from "./dropped.ts";
 import { checkAllOpen } from "./openCheck.ts";
-import { writeReview } from "./review.ts";
+import { toReviewMarkdown } from "./review.ts";
 import { runPipeline, type StepReport } from "./pipeline.ts";
+import { writeRunFiles } from "./runFiles.ts";
 import { loadEarlierReviews, skipSeen } from "./seen.ts";
-import { formatDate } from "./text.ts";
 import { fetchArbeitnow } from "./sources/arbeitnow.ts";
 import { fetchAshby } from "./sources/ashby.ts";
 import { fetchGreenhouse } from "./sources/greenhouse.ts";
@@ -85,9 +85,9 @@ if (flagCounts.size > 0) {
   }
 }
 
-// Jobs that appeared in an earlier review file are skipped completely
+// Jobs that appeared in any earlier review file are skipped completely
 // (not in the CSV or the review). No earlier reviews: everything is new.
-const { fresh: newJobs, skipped, seen } = skipSeen(kept, await loadEarlierReviews(formatDate(now)));
+const { fresh: newJobs, skipped, seen } = skipSeen(kept, await loadEarlierReviews());
 const dropped = dropRecords.length;
 
 // Still-open check of the new postings. Closed ones are kept and listed.
@@ -104,9 +104,16 @@ if (skipOpenCheck) {
 const eligible = fresh.filter((j) => j.eligibility.verdict === "Eligible").length;
 console.log(`\nKept ${fresh.length} new jobs (${eligible} Eligible, ${fresh.length - eligible} Check)`);
 console.log(`  ${allJobs.length} fetched = ${fresh.length} new + ${dropped} dropped by filters + ${skipped} skipped as seen`);
-console.log(`  wrote ${await writeCsv(fresh, now)}`);
-console.log(`  wrote ${await writeReview(fresh, now, { skippedSeen: skipped, dropped })}`);
-console.log(`  wrote ${await writeDropped({ fetched: allJobs.length, kept: fresh.length, seen, dropped: dropRecords }, now)}`);
+// One stamp (the run's start time) for all three files; never overwrites.
+const written = await writeRunFiles(
+  [
+    { prefix: "jobs", ext: "csv", text: toJobsCsv(fresh, now) },
+    { prefix: "review", ext: "md", text: toReviewMarkdown(fresh, now, { skippedSeen: skipped, dropped }) },
+    { prefix: "dropped", ext: "md", text: toDroppedMarkdown({ fetched: allJobs.length, kept: fresh.length, seen, dropped: dropRecords }, now) },
+  ],
+  now,
+);
+for (const path of written) console.log(`  wrote ${path}`);
 
 function printStep(r: StepReport) {
   console.log(`  ${r.step.padEnd(20)} ${String(r.before).padStart(4)} in, ${String(r.dropped).padStart(4)} dropped`);
