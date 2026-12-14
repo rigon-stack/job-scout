@@ -99,7 +99,15 @@ function filterStep<T extends Job>(log: DropLog, step: string, items: T[], dropF
 
 export type AgeRule = { maxAgeDays: number; boardSources: SourceName[]; boardMaxAgeDays: number };
 
-export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
+// The excludedCompanies entry the company name matches, or null. Any case,
+// punctuation ignored, whole words: "Zentrova" matches "Zentrova Ltd" and
+// "zentrova", not "Zentrovaland".
+export function excludedCompanyMatch(company: string, excluded: string[]): string | null {
+  const name = ` ${normaliseText(company)} `;
+  return excluded.find((e) => normaliseText(e) !== "" && name.includes(` ${normaliseText(e)} `)) ?? null;
+}
+
+export function runPipeline(jobs: Job[], now: Date, age: AgeRule & { excludedCompanies?: string[] }) {
   const log = new DropLog();
   const reports: StepReport[] = [];
 
@@ -118,7 +126,14 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule) {
   const opening = filterStep(log, "Real opening", fresh.kept, notAnOpeningDrop);
   reports.push(opening.report);
 
-  const classified = opening.kept.map((j) => classify(j, now));
+  // Companies in config.excludedCompanies (e.g. Zentrova): always dropped.
+  const allowed = filterStep(log, "Excluded company", opening.kept, (j) => {
+    const hit = excludedCompanyMatch(j.company, age.excludedCompanies ?? []);
+    return hit ? { reason: "excluded company", detail: `excluded company: "${j.company}" matches "${hit}" in excludedCompanies` } : null;
+  });
+  reports.push(allowed.report);
+
+  const classified = allowed.kept.map((j) => classify(j, now));
 
   const eligible = filterStep(log, "Eligibility", classified, eligibilityDrop);
   reports.push(eligible.report);

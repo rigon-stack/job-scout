@@ -180,6 +180,22 @@ export const COMPANY_YEARS_AFTER = /^,?\s*(?:in business|of business|in operatio
 export const COMPANY_YEARS_BEFORE =
   /\b(?:we|our (?:company|team|firm|agency|founders?))\s*(?:have|has|bring|brings|['’]ve)\b(?:\s+[\w-]+){0,3}\s+$|\bin business\b[^.;\n]*$/i;
 export const COMPANY_WITH_YEARS = /\bwith\s+(?:over|more than|nearly|almost)\s+$/i;
+// "25 years of history", "20 years of innovation": a company's age, never a
+// requirement.
+export const COMPANY_YEARS_NOUN =
+  /^\s+(?:of\s+)?(?:(?:proven|successful|combined|collective)\s+)?(?:history|heritage|legacy|existence|operations?|growth|success|innovation|excellence|track record|trust|partnerships?|serving|service to)\b/i;
+// Years only count when they are about the candidate. A sentence is about the
+// candidate when it says so (CANDIDATE_WORDS anywhere in it), or when the
+// years open the sentence or follow a label ("5+ years of React", "- 3 years
+// in fintech", "Experience: 2+ years"). Otherwise, if the
+// words before the years name the company, its product or its clients
+// (COMPANY_SUBJECT_WORDS), the years are about them:
+//   "VELTARA ... bringing Halvex and Orrin Clinical together, combining more than
+//   25 years of experience in clinical development" -> not counted.
+export const CANDIDATE_WORDS =
+  /\b(?:you|your|you['’](?:ll|ve|re|d)|candidates?|applicants?|someone|person|individuals?|hire|looking for|seeking|requires?|required|requirements?|minimum|min\.|at least|must|need(?:s|ed)?|ideal(?:ly)?|should|qualifications?|proven|demonstrated|hands[- ]on|professional)\b/i;
+export const COMPANY_SUBJECT_WORDS =
+  /\b(?:we|we['’](?:ve|re)|us|our|company|companies|combin(?:e|es|ed|ing)|bring(?:s|ing)?|brought|together|founded|history|heritage|legacy|clients?|customers?|partners?|track record|decades?|organi[sz]ations?|firm|agency|brand|business|products?|platform|team of|experts|is the|has been|have been)\b/i;
 
 // Years marked with these words are preferred, not required:
 // - under a heading with the word ("Preferred Qualifications", "Bonus If You:")

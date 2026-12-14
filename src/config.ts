@@ -56,6 +56,11 @@ export const config = {
   boardSources: ["Greenhouse", "Lever", "Ashby"] as SourceName[],
   boardMaxAgeDays: 90,
 
+  // Companies whose postings are always dropped ("excluded company" in the
+  // dropped file). Any case; a name matches when it contains the entry as
+  // whole words, so "Zentrova" also drops "Zentrova Ltd" and "Zentrova Group".
+  excludedCompanies: ["Zentrova"] as string[],
+
   // Level filter: postings that REQUIRE this many years or more are dropped
   // (the lower bound of a range counts; preferred years never count). Kept
   // postings requiring levelStretchFromYears or more are marked "Check" with

@@ -3,6 +3,9 @@
 import {
   BONUS_STACK,
   COMPANY_WITH_YEARS,
+  COMPANY_YEARS_NOUN,
+  CANDIDATE_WORDS,
+  COMPANY_SUBJECT_WORDS,
   COMPANY_YEARS_AFTER,
   COMPANY_YEARS_BEFORE,
   CORE_STACK,
@@ -342,8 +345,16 @@ function sentenceAt(text: string, index: number): { before: string; rest: string
 // the candidate? See COMPANY_YEARS_* in rules.ts.
 export function isCompanyYears(text: string, index: number, length: number): boolean {
   const { before, rest } = sentenceAt(text, index);
-  if (COMPANY_YEARS_AFTER.test(rest.slice(length)) || COMPANY_YEARS_BEFORE.test(before)) return true;
-  return COMPANY_WITH_YEARS.test(before) && !/\byou/i.test(before + rest);
+  const after = rest.slice(length);
+  if (COMPANY_YEARS_AFTER.test(after) || COMPANY_YEARS_BEFORE.test(before) || COMPANY_YEARS_NOUN.test(after)) return true;
+  if (COMPANY_WITH_YEARS.test(before) && !/\byou/i.test(before + rest)) return true;
+  // Only years about the candidate count: see CANDIDATE_WORDS in rules.ts.
+  if (CANDIDATE_WORDS.test(before + rest)) return false;
+  // The years open the sentence ("5+ years of React", "- 3 years in fintech")
+  // or follow a label ("Experience: 2+ years").
+  const lead = before.replace(/^\s*[-•*–·]\s*/, "").trim();
+  if (lead === "" || lead.endsWith(":")) return false;
+  return COMPANY_SUBJECT_WORDS.test(before);
 }
 
 // Is the years count starting at text[index] marked as preferred ("nice to
