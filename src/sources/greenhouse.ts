@@ -2,7 +2,7 @@ import { getJsonCached } from "../http.ts";
 import { htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/greenhouse.json (board "vercel").
+// Fields as seen in samples/greenhouse.json (from npm run samples; not in git) (board "vercel").
 export type GreenhouseJob = {
   id: number;
   title: string;

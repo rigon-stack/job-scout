@@ -1,0 +1,40 @@
+{
+  "jobs": [
+    {
+      "id": 100001,
+      "url": "https://jobicy.com/jobs/100001-qa-contractor",
+      "jobSlug": "100001-qa-contractor",
+      "jobTitle": "QA Contractor",
+      "companyName": "Example Foods",
+      "companyLogo": "https://jobicy.com/example-logo.png",
+      "jobIndustry": ["QA & Testing"],
+      "jobType": ["Contract"],
+      "jobGeo": "LATAM",
+      "jobLevel": "Any",
+      "jobExcerpt": "Example Foods is looking for a QA contractor.",
+      "jobDescription": "<h3>About Example Foods</h3><p>Review orders and report issues.</p>",
+      "pubDate": "2026-11-30T13:29:52+00:00"
+    },
+    {
+      "id": 100002,
+      "url": "https://jobicy.com/jobs/100002-senior-ai-engineer",
+      "jobSlug": "100002-senior-ai-engineer",
+      "jobTitle": " Senior AI Engineer ",
+      "companyName": "Example Homes",
+      "companyLogo": "https://jobicy.com/example-logo.png",
+      "jobIndustry": ["Software Engineering"],
+      "jobType": ["Full-Time"],
+      "jobGeo": "USA",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Example Homes builds software for home builders.",
+      "jobDescription": "<p><strong>About us:</strong></p>\n<p>We use TypeScript and Python.</p>",
+      "pubDate": "2026-11-30T10:52:09+00:00",
+      "salaryMin": 160000,
+      "salaryMax": 220000,
+      "salaryCurrency": "USD",
+      "salaryPeriod": "yearly"
+    }
+  ],
+  "nextCursor": null,
+  "hasMore": false
+}

@@ -1,0 +1,29 @@
+{
+  "jobs": [
+    {
+      "id": 1001,
+      "title": "Account Executive",
+      "company_name": "Example Cloud",
+      "absolute_url": "https://job-boards.greenhouse.io/example/jobs/1001",
+      "location": { "name": "Hybrid - London" },
+      "first_published": "2026-08-06T12:50:10-04:00",
+      "updated_at": "2026-09-24T13:34:54-04:00",
+      "content": "&lt;p&gt;Sell to mid-size teams.&lt;/p&gt;",
+      "departments": [{ "id": 1, "name": "Sales" }],
+      "metadata": []
+    },
+    {
+      "id": 1002,
+      "title": "Software Engineer, Frontend",
+      "company_name": "Example Cloud",
+      "absolute_url": "https://job-boards.greenhouse.io/example/jobs/1002",
+      "location": { "name": "Remote - Europe" },
+      "first_published": "2026-09-01T09:00:00-04:00",
+      "updated_at": "2026-09-24T13:34:54-04:00",
+      "content": "&lt;p&gt;React and TypeScript.&lt;/p&gt;",
+      "departments": [{ "id": 2, "name": "Engineering" }],
+      "metadata": []
+    }
+  ],
+  "meta": { "total": 2 }
+}

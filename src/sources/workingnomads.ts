@@ -2,7 +2,7 @@ import { getJsonCached } from "../http.ts";
 import { htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/workingnomads.json. The endpoint is the "API" link
+// Fields as seen in samples/workingnomads.json (from npm run samples; not in git). The endpoint is the "API" link
 // in the Working Nomads site footer: no key or account. Their terms
 // (workingnomads.com/terms-and-conditions) only forbid commercial use and
 // building a competing service, so a personal job search is fine. One call per

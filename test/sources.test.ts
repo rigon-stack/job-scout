@@ -13,7 +13,8 @@ import { fetchJobicy, jobicyToJob, jobicyUrl, type JobicyJob } from "../src/sour
 import { workingNomadsToJob, type WorkingNomadsJob } from "../src/sources/workingnomads.ts";
 import type { Job } from "../src/types.ts";
 
-const sample = (name: string) => JSON.parse(readFileSync(new URL(`../samples/${name}.json`, import.meta.url), "utf8"));
+// Small made-up responses in test/fixtures/, shaped like the real APIs.
+const sample = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
 
 describe("Himalayas paging", () => {
   const himalayasJob = sample("himalayas").jobs[0] as HimalayasJob;
@@ -104,7 +105,7 @@ describe("HTTP 429: back off and retry once", () => {
 
 describe("Jobicy", () => {
   const body = sample("jobicy");
-  test("maps the sample (samples/jobicy.json)", () => {
+  test("maps the fixture (fixtures/jobicy.json)", () => {
     const raw = body.jobs[1] as JobicyJob;
     const j = jobicyToJob(raw);
     assert.equal(j.source, "Jobicy");
@@ -141,7 +142,7 @@ describe("Jobicy", () => {
 });
 
 describe("Working Nomads", () => {
-  test("maps the sample (samples/workingnomads.json)", () => {
+  test("maps the fixture (fixtures/workingnomads.json)", () => {
     const raw = sample("workingnomads")[0] as WorkingNomadsJob;
     const j = workingNomadsToJob(raw);
     assert.equal(j.source, "Working Nomads");

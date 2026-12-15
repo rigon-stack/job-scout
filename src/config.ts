@@ -1,9 +1,38 @@
 // Settings you are expected to edit. Filter keywords live in rules.ts.
+import { readFileSync } from "node:fs";
 import type { SourceName } from "./types.ts";
+
+// Contact in the User-Agent, so API owners can reach whoever runs the tool.
+// Set JOB_SCOUT_CONTACT to your own email or URL.
+export const DEFAULT_CONTACT = "https://github.com/rigon-stack/job-scout";
+export const contact = (env: NodeJS.ProcessEnv = process.env) => env.JOB_SCOUT_CONTACT?.trim() || DEFAULT_CONTACT;
+
+// Personal settings that stay out of git: config.local.json in the project
+// folder (git-ignored; see config.local.example.json). No file: defaults.
+export type LocalConfig = { excludedCompanies: string[] };
+export const LOCAL_CONFIG_URL = new URL("../config.local.json", import.meta.url);
+
+export function loadLocalConfig(url: URL = LOCAL_CONFIG_URL): LocalConfig {
+  let text: string;
+  try {
+    text = readFileSync(url, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { excludedCompanies: [] };
+    throw err;
+  }
+  const raw = JSON.parse(text) as { excludedCompanies?: unknown };
+  const list = raw.excludedCompanies ?? [];
+  if (!Array.isArray(list) || !list.every((c) => typeof c === "string")) {
+    throw new Error(`${url.pathname}: excludedCompanies must be a list of company names`);
+  }
+  return { excludedCompanies: list };
+}
+
+const local = loadLocalConfig();
 
 export const config = {
   // Sent with every request so API owners can see who is calling.
-  userAgent: "job-scout-cli/0.1 (personal job search; https://github.com/rigon-stack/job-scout)",
+  userAgent: `job-scout-cli/0.1 (personal job search; ${contact()})`,
 
   // Re-use a saved API response for this long before fetching again.
   cacheTtlMs: 60 * 60 * 1000,
@@ -57,9 +86,10 @@ export const config = {
   boardMaxAgeDays: 90,
 
   // Companies whose postings are always dropped ("excluded company" in the
-  // dropped file). Any case; a name matches when it contains the entry as
-  // whole words, so "Zentrova" also drops "Zentrova Ltd" and "Zentrova Group".
-  excludedCompanies: ["Zentrova"] as string[],
+  // dropped file). Set in config.local.json, empty without it. Any case; a
+  // name matches when it contains the entry as whole words, so "Example Corp"
+  // also drops "Example Corp Ltd".
+  excludedCompanies: local.excludedCompanies,
 
   // Level filter: postings that REQUIRE this many years or more are dropped
   // (the lower bound of a range counts; preferred years never count). Kept

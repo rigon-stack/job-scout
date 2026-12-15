@@ -2,7 +2,7 @@ import { getJsonCached } from "../http.ts";
 import { htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/arbeitnow.json (page 1 only; mostly German jobs).
+// Fields as seen in samples/arbeitnow.json (from npm run samples; not in git) (page 1 only; mostly German jobs).
 // Terms: free public API, please link back to Arbeitnow.
 export type ArbeitnowJob = {
   slug: string;

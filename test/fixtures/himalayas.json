@@ -1,0 +1,25 @@
+{
+  "totalCount": 1,
+  "jobs": [
+    {
+      "title": "Full Stack Developer (Next.js)",
+      "excerpt": "Example Studio is hiring a full stack developer.",
+      "companyName": "Example Studio",
+      "companySlug": "example-studio",
+      "employmentType": "Full Time",
+      "minSalary": null,
+      "maxSalary": null,
+      "currency": null,
+      "salaryPeriod": "annual",
+      "seniority": ["Mid-level"],
+      "locationRestrictions": [],
+      "timezoneRestrictions": [0, 1, 2],
+      "categories": ["Full-Stack-Developer", "Next.Js-Developer"],
+      "description": "<p>We build with <strong>TypeScript</strong>, React and Node.js.</p>",
+      "pubDate": 1790941725,
+      "expiryDate": 1796125724,
+      "applicationLink": "https://himalayas.app/companies/example-studio/jobs/full-stack-developer",
+      "guid": "https://himalayas.app/companies/example-studio/jobs/full-stack-developer"
+    }
+  ]
+}

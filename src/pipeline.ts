@@ -126,7 +126,7 @@ export function runPipeline(jobs: Job[], now: Date, age: AgeRule & { excludedCom
   const opening = filterStep(log, "Real opening", fresh.kept, notAnOpeningDrop);
   reports.push(opening.report);
 
-  // Companies in config.excludedCompanies (e.g. Zentrova): always dropped.
+  // Companies in config.excludedCompanies (config.local.json): always dropped.
   const allowed = filterStep(log, "Excluded company", opening.kept, (j) => {
     const hit = excludedCompanyMatch(j.company, age.excludedCompanies ?? []);
     return hit ? { reason: "excluded company", detail: `excluded company: "${j.company}" matches "${hit}" in excludedCompanies` } : null;

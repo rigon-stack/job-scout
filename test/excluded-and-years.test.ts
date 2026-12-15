@@ -1,9 +1,13 @@
-// Tests for: excluded companies (config.excludedCompanies) and years that are
+// Tests for: excluded companies (excludedCompanies in config.local.json) and years that are
 // about the company, its product or clients, not the candidate.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 import { levelDrop, yearsAsked } from "../src/classify.ts";
-import { config } from "../src/config.ts";
+import { loadLocalConfig } from "../src/config.ts";
 import { toDroppedMarkdown } from "../src/dropped.ts";
 import { excludedCompanyMatch, runPipeline } from "../src/pipeline.ts";
 import type { Job } from "../src/types.ts";
@@ -33,8 +37,25 @@ function job(overrides: Partial<Job>): Job {
 }
 
 describe("excluded companies", () => {
-  test("config lists Zentrova in excludedCompanies", () => {
-    assert.ok(config.excludedCompanies.includes("Zentrova"));
+  test("loaded from config.local.json; empty without the file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "job-scout-local-"));
+    try {
+      const file = pathToFileURL(join(dir, "config.local.json"));
+      assert.deepEqual(loadLocalConfig(file), { excludedCompanies: [] });
+      writeFileSync(file, JSON.stringify({ excludedCompanies: ["Zentrova"] }));
+      assert.deepEqual(loadLocalConfig(file), { excludedCompanies: ["Zentrova"] });
+      writeFileSync(file, "{}");
+      assert.deepEqual(loadLocalConfig(file), { excludedCompanies: [] });
+      writeFileSync(file, JSON.stringify({ excludedCompanies: "Zentrova" }));
+      assert.throws(() => loadLocalConfig(file), /must be a list/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the example file is valid and names a made-up company", () => {
+    const example = loadLocalConfig(new URL("../config.local.example.json", import.meta.url));
+    assert.deepEqual(example.excludedCompanies, ["Example Corp"]);
   });
 
   test("any case, with suffixes like Ltd; whole words only", () => {
@@ -51,7 +72,7 @@ describe("excluded companies", () => {
       job({ company: "Zentrova Ltd", title: "Junior Software Engineer" }),
       job({ company: "Acme", title: "Frontend Engineer" }),
     ];
-    const { kept, dropped } = runPipeline(jobs, NOW, { ...AGE, excludedCompanies: config.excludedCompanies });
+    const { kept, dropped } = runPipeline(jobs, NOW, { ...AGE, excludedCompanies: ["Zentrova"] });
     assert.deepEqual(kept.map((j) => j.company), ["Acme"]);
     assert.deepEqual(
       dropped.map((d) => [d.job.company, d.step, d.reason]),
@@ -76,16 +97,17 @@ describe("excluded companies", () => {
 });
 
 describe("years about the company, product or clients don't count", () => {
-  // The Halvex "AI Engineer" description that was dropped as "asks for 3+ years".
-  const Halvex =
+  // A real "AI Engineer" description (names changed) that was dropped as
+  // "asks for 3+ years".
+  const MERGER =
     "VELTARA is the new name bringing Halvex and Orrin Clinical together, combining more than 25 years of experience in clinical development and real-world evidence. With over 500 experts across five continents, we are united by one purpose.";
 
-  test("the Halvex sentence: no required years", () => {
-    assert.deepEqual(yearsAsked(Halvex).required, []);
+  test("the merger sentence: no required years", () => {
+    assert.deepEqual(yearsAsked(MERGER).required, []);
   });
 
-  test("Halvex 'AI Engineer' is not dropped for years", () => {
-    assert.equal(levelDrop({ title: "AI Engineer", description: `${Halvex}\n${GOOD}`, sourceSeniority: [] }), null);
+  test("the merger 'AI Engineer' is not dropped for years", () => {
+    assert.equal(levelDrop({ title: "AI Engineer", description: `${MERGER}\n${GOOD}`, sourceSeniority: [] }), null);
   });
 
   test("other company / product / client years are left out", () => {
@@ -117,7 +139,7 @@ describe("years about the company, product or clients don't count", () => {
   });
 
   test("company years next to candidate years: only the candidate's count", () => {
-    const text = `${Halvex}\nRequirements:\n- 2+ years of experience with TypeScript`;
+    const text = `${MERGER}\nRequirements:\n- 2+ years of experience with TypeScript`;
     assert.deepEqual(yearsAsked(text).required.map((y) => y.n), [2]);
   });
 });

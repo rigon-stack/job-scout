@@ -1,5 +1,5 @@
 // Every location, title and phrase below was copied from a real response in
-// samples/ (the file is named in each comment).
+// samples/ (npm run samples; not in git). The file is named in each comment.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { classifyEligibility, classifyEmployment, classifyLevel, classifyRole, levelDropReason, matchStack, notAnOpeningReason, notAnOpeningTitleFlag } from "../src/classify.ts";

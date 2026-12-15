@@ -3,7 +3,7 @@ import { getJsonCached } from "../http.ts";
 import { formatSalaryRange, htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/jobicy.json (GET https://jobicy.com/api/jobs).
+// Fields as seen in samples/jobicy.json (from npm run samples; not in git) (GET https://jobicy.com/api/jobs).
 // Docs: https://jobicy.com/jobs-rss-feed. Free, no key or account. Terms:
 // credit Jobicy and keep its listing URL as the link; no automated pass more
 // often than once an hour; on 429 follow Retry-After. Only the last 7 days.

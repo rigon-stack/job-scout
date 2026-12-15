@@ -16,10 +16,24 @@ npm start -- --check-boards resend n8n   # which board slugs return jobs (no sea
 npm start -- --skip-open-check           # don't request each kept posting's URL
 npm test             # unit tests
 npm run typecheck    # tsc --noEmit
-npm run samples      # re-save one raw response per source into samples/
+npm run samples      # save one raw response per source into samples/ (git-ignored)
 ```
 
 Needs Node 24+ (runs `.ts` files directly, no build step).
+
+### Your own settings
+
+- **Contact**: every API request sends a User-Agent with a contact. Set
+  `JOB_SCOUT_CONTACT` to your own email or URL
+  (`JOB_SCOUT_CONTACT=you@example.com npm start`); without it the contact is
+  this project's GitHub URL.
+- **Excluded companies**: copy `config.local.example.json` to
+  `config.local.json` (git-ignored) and list companies whose postings should
+  always be dropped. Any case, whole words: "Example Corp" also drops
+  "Example Corp Ltd". They are listed in the dropped file as "excluded
+  company". Without the file nothing is excluded.
+
+Tests use small made-up responses in `test/fixtures/`, never `samples/`.
 
 `--max-age <days>` (or `--max-age=<days>`) changes the job-site age limit for
 one run; without it the limit is `maxAgeDays` in `src/config.ts` (30). Company
@@ -81,6 +95,7 @@ in `config.openCheck`). Nothing is dropped:
 | I want to…                                   | Edit                         |
 | -------------------------------------------- | ---------------------------- |
 | add/remove companies                         | `src/config.ts` → `companies` (test slugs with `--check-boards`) |
+| always drop a company                        | `config.local.json` → `excludedCompanies` |
 | change Himalayas searches, max age, cache    | `src/config.ts` (or `--max-age` for one run) |
 | change the years threshold / stretch note    | `src/config.ts` → `levelDropFromYears`, `levelStretchFromYears` |
 | change languages, Python-heavy, old-repost words | `src/rules.ts` section 7 |
@@ -198,7 +213,7 @@ that source.
 
 ## API etiquette
 
-Every request sends a User-Agent naming this tool. Responses are cached for an
+Every request sends a User-Agent naming this tool and a contact (`JOB_SCOUT_CONTACT`). Responses are cached for an
 hour, and calls to the same host are at least 1 second apart. Remotive runs one
 search per term in `remotiveSearches` and asks for max ~4 calls a day, so its
 responses are kept for 24 hours even with `--refresh`. Remotive,

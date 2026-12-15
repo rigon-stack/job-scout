@@ -190,8 +190,8 @@ export const COMPANY_YEARS_NOUN =
 // in fintech", "Experience: 2+ years"). Otherwise, if the
 // words before the years name the company, its product or its clients
 // (COMPANY_SUBJECT_WORDS), the years are about them:
-//   "VELTARA ... bringing Halvex and Orrin Clinical together, combining more than
-//   25 years of experience in clinical development" -> not counted.
+//   "VELTARA ... bringing Halvex and Orrin Clinical together, combining more
+//   than 25 years of experience in clinical development" -> not counted.
 export const CANDIDATE_WORDS =
   /\b(?:you|your|you['’](?:ll|ve|re|d)|candidates?|applicants?|someone|person|individuals?|hire|looking for|seeking|requires?|required|requirements?|minimum|min\.|at least|must|need(?:s|ed)?|ideal(?:ly)?|should|qualifications?|proven|demonstrated|hands[- ]on|professional)\b/i;
 export const COMPANY_SUBJECT_WORDS =

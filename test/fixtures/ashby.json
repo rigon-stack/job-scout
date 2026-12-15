@@ -1,0 +1,21 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "title": "Fullstack Engineer",
+      "department": "Product",
+      "team": "Engineering",
+      "employmentType": "FullTime",
+      "location": "Europe",
+      "secondaryLocations": [],
+      "publishedAt": "2026-10-01T10:00:00.000+00:00",
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/example/00000000-0000-4000-8000-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/example/00000000-0000-4000-8000-000000000001/application",
+      "descriptionPlain": "Build the product with TypeScript, React and Node.js.",
+      "compensation": { "compensationTierSummary": null }
+    }
+  ]
+}

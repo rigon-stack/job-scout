@@ -3,7 +3,7 @@ import { getJsonCached } from "../http.ts";
 import { htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/remotive.json.
+// Fields as seen in samples/remotive.json (from npm run samples; not in git).
 // Terms: link back to the Remotive URL and credit Remotive; max ~4 calls/day.
 export type RemotiveJob = {
   id: number;

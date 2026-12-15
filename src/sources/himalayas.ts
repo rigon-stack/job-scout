@@ -3,7 +3,7 @@ import { getJsonCached } from "../http.ts";
 import { formatSalaryRange, htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/himalayas.json (search endpoint, max 20 per call).
+// Fields as seen in samples/himalayas.json (from npm run samples; not in git) (search endpoint, max 20 per call).
 // Note: the docs say `timezoneRestriction`, the API actually returns `timezoneRestrictions`.
 // Terms: link back to the Himalayas URL and mention Himalayas as the source.
 export type HimalayasJob = {

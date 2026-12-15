@@ -2,7 +2,7 @@ import { getJsonCached } from "../http.ts";
 import { formatSalaryRange, htmlToText, parseDate, slugToName } from "../text.ts";
 import type { Job, Workplace } from "../types.ts";
 
-// Fields as seen in samples/lever.json (board "spotify").
+// Fields as seen in samples/lever.json (from npm run samples; not in git) (board "spotify").
 export type LeverJob = {
   id: string;
   text: string; // the job title

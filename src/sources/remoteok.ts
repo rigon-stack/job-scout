@@ -2,7 +2,7 @@ import { getJsonCached } from "../http.ts";
 import { formatSalaryRange, htmlToText, parseDate } from "../text.ts";
 import type { Job } from "../types.ts";
 
-// Fields as seen in samples/remoteok.json.
+// Fields as seen in samples/remoteok.json (from npm run samples; not in git).
 // Terms: link back to the Remote OK URL and mention Remote OK as the source.
 export type RemoteOkJob = {
   id: string;
