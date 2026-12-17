@@ -6,3 +6,6 @@ output/
 .DS_Store
 samples/
 config.local.json
+
+# Local planning notes
+/NEXT_STEPS.md
